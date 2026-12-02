@@ -62,6 +62,7 @@ def preprocess():
                 "state_code": "ALL",
                 "scheme_name": "AYUSH",
                 "doc_type": "home_remedy",
+                "category": "supportive_care",
                 "chunk_id": idx
             }
         }

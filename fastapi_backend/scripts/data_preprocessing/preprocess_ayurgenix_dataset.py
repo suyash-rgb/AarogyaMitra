@@ -32,6 +32,7 @@ def preprocess():
                 "state_code": "ALL",
                 "scheme_name": "AYUSH",
                 "doc_type": "herbal_formulation",
+                "category": "supportive_care",
                 "chunk_id": idx + 1
             }
         }

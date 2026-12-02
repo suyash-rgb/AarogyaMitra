@@ -34,7 +34,7 @@ def run_ingestion():
             print(f"Collection already exists: {coll}")
 
         # State-Aware Backdoor Payload Indexes
-        for field in ["jurisdiction_level", "state_code", "scheme_name", "doc_type"]:
+        for field in ["jurisdiction_level", "state_code", "scheme_name", "doc_type", "category"]:
             try:
                 client.create_payload_index(
                     collection_name=coll,

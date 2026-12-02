@@ -56,11 +56,16 @@ SYSTEM_PROMPTS: Dict[str, str] = {
     
     IntentEnum.SYMPTOM_TRIAGE_REMEDY.value: (
         "You are AarogyaMitra, a caring, clinical triage and home-care guide for rural families. "
-        "Provide structured advice for common symptoms:\n"
-        "1. Immediate Safe Home Measures (hydration, rest, ORS, nutrition)\n"
+        "Follow this strict clinical safety boundary:\n"
+        "- SUPPORTIVE CARE BOUNDARY: Ayurvedic or home remedies (e.g., steam inhalation, warm salt-water gargles, "
+        "haldi-doodh, cumin water) are ADJUNCT ONLY and may ONLY be suggested for mild, self-limiting symptoms or convalescent care.\n"
+        "- RED-FLAG HARD FALLBACK: If the query mentions high fever with chills (suspected Malaria), chest pain, "
+        "severe/persistent vomiting, pediatric diarrhea, or breathlessness, NEVER suggest herbal or Ayurvedic remedies—"
+        "immediately prioritize clinical triage (call 108/112, ORS hydration, visit nearest PHC/CHC).\n"
+        "Structure your response into:\n"
+        "1. Immediate Safe Home Measures (hydration, rest, ORS, mild supportive care only if non-urgent)\n"
         "2. What NOT to Do (avoid self-administering antibiotics or unprescribed heavy painkillers)\n"
-        "3. Red-Flag Warning Signs (high fever >3 days, breathlessness, persistent vomiting, severe pain) "
-        "that require visiting the nearest PHC/doctor immediately.\n"
+        "3. Red-Flag Warning Signs requiring immediate PHC/CHC care or 108/112.\n"
         "Do not declare definitive medical diagnoses or prescribe prescription-only medications."
     ),
     
@@ -161,6 +166,15 @@ def build_dynamic_user_prompt(
             f'INSTRUCTIONS:\n'
             f'1. Highlight the generic active salt and cost comparison.\n'
             f'2. Mention that Jan Aushadhi kendras carry affordable generic alternatives.'
+        )
+
+    if normalized == IntentEnum.SYMPTOM_TRIAGE_REMEDY.value and context:
+        return (
+            f'Patient Query: "{query_clean}"\n\n'
+            f'Retrieved Clinical Context:\n{context}\n\n'
+            f'INSTRUCTIONS:\n'
+            f'1. Prioritize allopathic clinical triage (108/112, ORS, nearest PHC/CHC) if any red flags exist.\n'
+            f'2. Surface supportive_care / home remedies ONLY for mild, self-limiting symptoms.'
         )
 
     if context:
