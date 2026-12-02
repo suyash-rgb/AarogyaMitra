@@ -11,6 +11,7 @@ from app.core.prompts import (
     build_dynamic_user_prompt,
     IntentEnum
 )
+from app.core.config import settings
 from app.services.telemetry_service import telemetry_service
 
 logger = logging.getLogger(__name__)
@@ -40,7 +41,7 @@ class LLMService:
             start_time = time.time()
             self._model = Llama(
                 model_path=self.model_path,
-                n_ctx=2048,
+                n_ctx=settings.LLM_N_CTX,
                 n_threads=min(os.cpu_count() or 4, 6),
                 verbose=False
             )

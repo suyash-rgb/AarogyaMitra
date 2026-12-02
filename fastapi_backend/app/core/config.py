@@ -6,6 +6,9 @@ class Settings(BaseSettings):
     # Core Application Settings
     APP_NAME: str = "ArogyaMitra API Backend"
     ENVIRONMENT: str = "development"
+
+    # Local LLM Settings
+    LLM_N_CTX: int
     
     # Database Settings
     DATABASE_URL: Optional[str] = None
