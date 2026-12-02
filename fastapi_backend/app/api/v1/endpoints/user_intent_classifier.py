@@ -11,7 +11,8 @@ from app.schemas.user_intent_classifier import (
 from app.services.laya_service import laya_service
 from app.services.healthcare_schemes_service import HealthCareSchemesService
 from app.services.govt_healthcare_facility_service import GovtHealthcareFacilityService
-from app.services.translation_service import TranslationService
+from app.services.translation_service import translation_service as shared_translation_service
+from app.utils.language import detect_indic_language, INDIC_LANGUAGE_TAGS
 
 logger = logging.getLogger(__name__)
 
@@ -20,7 +21,32 @@ router = APIRouter()
 # Instantiate services
 schemes_service = HealthCareSchemesService
 facility_service = GovtHealthcareFacilityService()
-translation_service = TranslationService()
+translation_service = shared_translation_service
+
+ISO_TO_FLORES = {
+    "en": "eng_Latn", "english": "eng_Latn",
+    "hi": "hin_Deva", "hindi": "hin_Deva",
+    "mr": "mar_Deva", "marathi": "mar_Deva",
+    "bn": "ben_Beng", "bengali": "ben_Beng",
+    "ta": "tam_Taml", "tamil": "tam_Taml",
+    "te": "tel_Telu", "telugu": "tel_Telu",
+    "kn": "kan_Knda", "kannada": "kan_Knda",
+    "ml": "mal_Mlym", "malayalam": "mal_Mlym",
+    "gu": "guj_Gujr", "gujarati": "guj_Gujr",
+    "pa": "pan_Guru", "punjabi": "pan_Guru",
+    "or": "ory_Orya", "odia": "ory_Orya",
+    "as": "asm_Beng", "assamese": "asm_Beng",
+    "ur": "urd_Arab", "urdu": "urd_Arab",
+    "ne": "npi_Deva", "nepali": "npi_Deva",
+}
+
+def _resolve_flores_lang(lang_code: str | None) -> str:
+    if not lang_code:
+        return "eng_Latn"
+    clean = lang_code.strip()
+    if clean in INDIC_LANGUAGE_TAGS or clean.endswith("_Latn"):
+        return clean
+    return ISO_TO_FLORES.get(clean.lower(), "eng_Latn")
 
 @router.post("/classify", response_model=IntentResponse)
 async def classify_and_route_user_intent(
@@ -36,14 +62,19 @@ async def classify_and_route_user_intent(
         )
 
     user_context = req.user_context
-    src_lang = user_context.language if user_context and user_context.language else "en"
+    ctx_lang = _resolve_flores_lang(user_context.language if user_context else None)
+    detected_script_lang = detect_indic_language(query)
+    # Prioritize actual Indic script in the query even if app language defaults to English
+    effective_src_lang = detected_script_lang if detected_script_lang != "eng_Latn" else ctx_lang
     translated_query = None
 
     # Step 1: Translation Pre-processing (if non-English)
-    if src_lang.lower() not in ["en", "english"]:
+    if effective_src_lang != "eng_Latn":
         try:
-            logger.info(f"Translating user query from '{src_lang}' to 'en'")
-            translated_query = await translation_service.translate(query, src_lang=src_lang, tgt_lang="en")
+            logger.info(f"Translating user query from '{effective_src_lang}' to 'eng_Latn'")
+            translated_query = await translation_service.translate(
+                query, src_lang=effective_src_lang, tgt_lang="eng_Latn"
+            )
             classification_text = translated_query
         except Exception as e:
             logger.warning(f"Translation failed: {e}. Defaulting to original text for classification.")
@@ -147,6 +178,17 @@ async def classify_and_route_user_intent(
             "error": "Failed to execute target domain search.",
             "details": str(e)
         }
+
+    # Step 4: Translate router message back to user's language if non-English
+    if effective_src_lang != "eng_Latn" and isinstance(response_data.get("message"), str) and response_data["message"].strip():
+        try:
+            response_data["message"] = await translation_service.translate(
+                response_data["message"],
+                src_lang="eng_Latn",
+                tgt_lang=effective_src_lang
+            )
+        except Exception as e:
+            logger.warning(f"Response translation failed for '{effective_src_lang}': {e}")
 
     return IntentResponse(
         intent=intent,
