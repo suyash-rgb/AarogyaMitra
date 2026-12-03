@@ -14,6 +14,7 @@ from app.api.v1.endpoints.vision import router as vision_router
 from app.api.v1.endpoints.translation import router as translation_router
 from app.api.v1.endpoints.healthcare_facilities import router as healthcare_facilities_router
 from app.api.v1.endpoints.govt_healthcare_facility import router as govt_healthcare_facility_router
+from app.api.v1.endpoints.jan_aushadhi_kendra import router as jan_aushadhi_kendra_router
 from app.api.v1.endpoints.emergency_facility import router as emergency_facility_router
 from app.api.v1.endpoints.logs import router as logs_router 
 from app.api.v1.endpoints.healthcare_schemes import router as healthcare_schemes_router
@@ -79,6 +80,7 @@ app.include_router(vision_router, prefix='/api/v1')
 app.include_router(translation_router, prefix='/api/v1')
 app.include_router(healthcare_facilities_router, prefix='/api/v1')
 app.include_router(govt_healthcare_facility_router, prefix='/api/v1')
+app.include_router(jan_aushadhi_kendra_router, prefix='/api/v1')
 app.include_router(emergency_facility_router, prefix='/api/v1')
 app.include_router(logs_router, prefix='/api/v1')
 app.include_router(healthcare_schemes_router, prefix='/api/v1/schemes', tags=["Healthcare Schemes"])

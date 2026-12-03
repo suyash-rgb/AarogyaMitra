@@ -6,6 +6,7 @@ class Settings(BaseSettings):
     # Core Application Settings
     APP_NAME: str = "ArogyaMitra API Backend"
     ENVIRONMENT: str = "development"
+    TEST_DEVICE_ID: str = "arogyamitra-test-device-001"
 
     # Local LLM Settings
     LLM_N_CTX: int

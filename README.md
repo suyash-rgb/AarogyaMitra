@@ -339,6 +339,16 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 ```
 *Interactive Swagger API documentation will be available at: **`http://localhost:8000/docs`***
 
+#### Testing Endpoints (`deviceId`)
+All `/api/v1/*` endpoints accept any non-empty string for the required `deviceId` query parameter. For manual Swagger/curl testing, use the configured test ID (`TEST_DEVICE_ID` in `app/core/config.py`):
+
+- **Test `deviceId`:** `arogyamitra-test-device-001`
+- **Example (Jan Aushadhi Kendras):**
+  ```bash
+  curl "http://localhost:8000/api/v1/jan-aushadhi-kendras/nearby?lat=30.76077&lon=76.77586&radius=5000&deviceId=arogyamitra-test-device-001"
+  curl "http://localhost:8000/api/v1/jan-aushadhi-kendras/search?state_name=Haryana&limit=5&deviceId=arogyamitra-test-device-001"
+  ```
+
 ---
 
 ### 2. Launching the Mobile App (React Native / Expo)
