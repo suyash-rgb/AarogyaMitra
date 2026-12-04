@@ -80,6 +80,10 @@ AarogyaMitra operates within a lean **$\le 2.8\text{ GB}$ RAM footprint on stand
 
 ## 🏗️ System Architecture & Pipeline Canvas
 
+![AarogyaMitra System Architecture](assets/architecture_diagram.png)
+
+> *Full workflow definition: [`n8n.json`](n8n.json)*
+
 ```mermaid
 graph TD
     A[📱 Mobile Client / WhatsApp Webhook] -->|MIME Switch| B{Attachment Present?}

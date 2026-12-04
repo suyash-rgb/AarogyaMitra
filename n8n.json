@@ -1,5 +1,5 @@
 {
-    "name": "AarogyaMitra - Mermaid Converted",
+    "name": "AarogyaMitra - Production Architecture",
     "nodes": [
         {
             "parameters": {},
@@ -37,7 +37,7 @@
                 640,
                 -400
             ],
-            "notes": "Language & Script Identification\ne.g., hin_Deva, hin_Latn",
+            "notes": "Language & Script Identification (app/utils/language.py)\nUnicode script range matching (hin_Deva, ben_Beng, tam_Taml, etc.)",
             "notesInFlow": true
         },
         {
@@ -63,7 +63,7 @@
                 1280,
                 -600
             ],
-            "notes": "Transliteration\nRoman -> Native (e.g. Hinglish -> Hindi)",
+            "notes": "Transliteration (TransliterationService)\nRomanized -> Native script via indic-transliteration (ITRANS)",
             "notesInFlow": true
         },
         {
@@ -76,7 +76,7 @@
                 1600,
                 -400
             ],
-            "notes": "Translation\nNative -> English (Clinical Standard)",
+            "notes": "Translation (TranslationService)\nNLLB-200 INT8 (CTranslate2) + Valkey/TTLCache",
             "notesInFlow": true
         },
         {
@@ -89,7 +89,7 @@
                 1920,
                 -400
             ],
-            "notes": "Intent Classifier (DeBERTa/TinyBERT)\n- 6-way classification\n- Generates Intent + Confidence Score",
+            "notes": "Laya Intent Router (LayaService)\nFine-tuned ModernBERT-large (395M) ONNX INT8\n6-way Intent + Confidence + Slot Extraction + Valkey Cache",
             "notesInFlow": true
         },
         {
@@ -102,7 +102,7 @@
                 2240,
                 -900
             ],
-            "notes": "Emergency Handler (Immediate Response)\n- First-aid protocols\n- 108 / 102 helpline links\n- No LLM generation delay",
+            "notes": "Emergency Handler (EmergencyService)\n108 / 104 / 112 helplines + Govt/Ola/OSM nearest trauma\nBypasses LLM generation",
             "notesInFlow": true
         },
         {
@@ -115,7 +115,7 @@
                 2240,
                 -600
             ],
-            "notes": "Postgres SQL DB\n- Hospital & bed availability\n- PIN code based search\n- Govt Scheme rules & eligibility",
+            "notes": "Spatial & Relational DB\n- PostgreSQL: 192K+ Govt Facilities & Health Schemes\n- JanAushadhiKendraService: 21,973 Kendras (CSV -> PostGIS)\n- Dual Fallback: Ola Maps + OSM Overpass",
             "notesInFlow": true
         },
         {
@@ -128,7 +128,7 @@
                 2240,
                 -300
             ],
-            "notes": "ICMR / MoHFW RAG\n- Medical guidelines retrieval\n- Grounded, evidence-based triage\n- Citations in response",
+            "notes": "Clinical Triage RAG (FederatedRAGService)\nLocal Qdrant (clinical_triage_kb, BAAI/bge-small-en-v1.5)\nICMR STWs + supportive_care red-flag guardrail",
             "notesInFlow": true
         },
         {
@@ -141,7 +141,7 @@
                 2240,
                 0
             ],
-            "notes": "Vector Similarity Search\n- Generic drug substitutes\n- Jan Aushadhi Kendra pricing\n- Dosage rules & Side effects",
+            "notes": "Qdrant Vector Store (FederatedRAGService)\n- medicines_kb (NLEM 2022)\n- schemes_kb (PM-JAY / ABHA / State Addendums)",
             "notesInFlow": true
         },
         {
@@ -154,7 +154,7 @@
                 2240,
                 300
             ],
-            "notes": "Direct Response Engine\n- Chitchat & Greetings\n- Language change requests\n- App capabilities",
+            "notes": "Direct Light Engine (OUT_OF_SCOPE_GENERAL)\nGreetings & scope redirection (bypasses heavy RAG/LLM)",
             "notesInFlow": true
         },
         {
@@ -180,7 +180,7 @@
                 960,
                 200
             ],
-            "notes": "PDF Parser\n- Extract tabular data (CBC, LFT, etc.)\n- Outputs Structured Lab Data (JSON)",
+            "notes": "Document Parser\nStructured lab/document text extraction",
             "notesInFlow": true
         },
         {
@@ -193,7 +193,7 @@
                 960,
                 600
             ],
-            "notes": "Prescription OCR (Qwen VLM)\n- Transcribe handwritten prescriptions",
+            "notes": "Vision Service (VisionService)\n- Local EasyOCR (en, hi) for prescriptions/documents\n- Gemini Flash API for clinical photos",
             "notesInFlow": true
         },
         {
@@ -232,7 +232,7 @@
                 3040,
                 0
             ],
-            "notes": "AarogyaMitra Synthesis Engine (Qwen2.5-7B GGUF)\n- Structured Clinical Triage Report\n- Action steps & next care suggestions",
+            "notes": "Clinical Synthesis (LLMService)\nFine-tuned Qwen3.5-2B (GGUF Q4_K_M, n_ctx=32768)\nDynamic Intent-Specific Prompt Injection (prompts.py)",
             "notesInFlow": true
         },
         {
@@ -245,7 +245,7 @@
                 3360,
                 0
             ],
-            "notes": "Translate to Patient Language\nEnglish -> Native Language",
+            "notes": "Reverse Translation (TranslationService)\nEnglish -> Patient Native Indic Language (NLLB-200 INT8)",
             "notesInFlow": true
         },
         {
@@ -258,7 +258,7 @@
                 3680,
                 0
             ],
-            "notes": "Output Dispatcher\n- Voice Synthesis (TTS)\n- Format Response (WhatsApp / PWA)",
+            "notes": "Voice & Output Dispatcher (TTSLoadBalancer + Telemetry)\nMeta MMS VITS ONNX + gTTS fallback + JSONL Telemetry",
             "notesInFlow": true
         },
         {
@@ -525,7 +525,7 @@
             "main": [
                 [
                     {
-                        "node": "C1: Context Synthesizer",
+                        "node": "N13: CTranslate2 Reverse",
                         "type": "main",
                         "index": 0
                     }
