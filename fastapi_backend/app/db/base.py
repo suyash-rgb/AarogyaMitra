@@ -57,3 +57,8 @@ try:
     from app.db.models.conversation import Conversation, ConversationMessage
 except ImportError:
     pass
+
+try:
+    from app.db.models.jan_aushadhi_kendra import JanAushadhiKendra
+except ImportError:
+    pass

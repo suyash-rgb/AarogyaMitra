@@ -1,14 +1,16 @@
-import csv
-import math
 import logging
-from pathlib import Path
-from typing import Dict, List, Optional, Any
+import math
+from typing import Any, Dict, List, Optional
 
+from sqlalchemy import and_, func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.db.models.jan_aushadhi_kendra import JanAushadhiKendra
 from app.schemas.jan_aushadhi_kendra import (
-    JanAushadhiKendraResponse,
-    NearbyJanAushadhiKendraResponse,
     JanAushadhiKendraPaginatedResponse,
+    JanAushadhiKendraResponse,
     KendraLocationHierarchyResponse,
+    NearbyJanAushadhiKendraResponse,
 )
 
 logger = logging.getLogger(__name__)
@@ -23,93 +25,48 @@ def _haversine_meters(lat1: float, lon1: float, lat2: float, lon2: float) -> flo
     return r * (2 * math.atan2(math.sqrt(a), math.sqrt(1 - a)))
 
 
-def _build_formatted_address(row: Dict[str, Any]) -> str:
-    parts = [p for p in [row.get("address"), row.get("district"), row.get("state")] if p]
+def _build_formatted_address(row: JanAushadhiKendra) -> str:
+    parts = [p for p in [row.address, row.district, row.state] if p]
     addr = ", ".join(parts)
-    if row.get("pincode"):
-        addr = f"{addr} - {row['pincode']}" if addr else row["pincode"]
+    if row.pincode:
+        addr = f"{addr} - {row.pincode}" if addr else row.pincode
     return addr
 
 
+def _to_response_dict(row: JanAushadhiKendra) -> Dict[str, Any]:
+    lat = row.latitude
+    lon = row.longitude
+    return {
+        "kendra_id": row.kendra_id,
+        "kendra_name": row.kendra_name,
+        "contact_person": row.contact_person,
+        "address": row.address,
+        "pincode": row.pincode,
+        "district": row.district,
+        "state": row.state,
+        "phone": row.phone,
+        "latitude": lat,
+        "longitude": lon,
+        "formatted_address": _build_formatted_address(row),
+        "google_maps_url": (
+            f"https://www.google.com/maps/dir/?api=1&destination={lat},{lon}"
+            if lat is not None and lon is not None
+            else None
+        ),
+    }
+
+
 class JanAushadhiKendraService:
-    """
-    Service layer for Jan Aushadhi Kendra discovery & spatial search.
-    Currently backed by the local CSV dataset (`datasets/jan_aushadhi_kendras.csv`),
-    designed with a clean interface to swap to PostgreSQL/PostGIS later.
-    """
+    """Async PostgreSQL service layer for Jan Aushadhi Kendra discovery & spatial search."""
 
-    def __init__(self, csv_path: Optional[Path] = None):
-        base_dir = Path(__file__).resolve().parent.parent.parent
-        if csv_path is None:
-            primary = base_dir / "datasets" / "jan_aushadhi_kendras.csv"
-            fallback = base_dir / "datasets" / "jan_aushadhi_kendras_public.csv"
-            csv_path = primary if primary.exists() else fallback
-        self.csv_path = csv_path
-        self._records: Optional[List[Dict[str, Any]]] = None
-        self._by_id: Dict[str, Dict[str, Any]] = {}
-
-    def _load_records(self) -> List[Dict[str, Any]]:
-        if self._records is not None:
-            return self._records
-
-        if not self.csv_path.exists():
-            logger.warning("Jan Aushadhi Kendra dataset not found at %s", self.csv_path)
-            self._records = []
-            return self._records
-
-        records: List[Dict[str, Any]] = []
-        by_id: Dict[str, Dict[str, Any]] = {}
-
-        with open(self.csv_path, "r", encoding="utf-8", newline="") as f:
-            reader = csv.DictReader(f)
-            for row in reader:
-                kendra_id = (row.get("kendra_id") or "").strip()
-                if not kendra_id:
-                    continue
-
-                lat_raw = (row.get("latitude") or "").strip()
-                lon_raw = (row.get("longitude") or "").strip()
-                try:
-                    lat = float(lat_raw) if lat_raw else None
-                    lon = float(lon_raw) if lon_raw else None
-                except ValueError:
-                    lat, lon = None, None
-
-                item = {
-                    "kendra_id": kendra_id,
-                    "kendra_name": (row.get("kendra_name") or "").strip(),
-                    "contact_person": (row.get("contact_person") or "").strip() or None,
-                    "address": (row.get("address") or "").strip() or None,
-                    "pincode": (row.get("pincode") or "").strip() or None,
-                    "district": (row.get("district") or "").strip(),
-                    "state": (row.get("state") or "").strip(),
-                    "phone": (row.get("phone") or "").strip() or None,
-                    "latitude": lat,
-                    "longitude": lon,
-                }
-                item["formatted_address"] = _build_formatted_address(item)
-                item["google_maps_url"] = (
-                    f"https://www.google.com/maps/dir/?api=1&destination={lat},{lon}"
-                    if lat is not None and lon is not None
-                    else None
-                )
-                records.append(item)
-                by_id[kendra_id.upper()] = item
-
-        self._records = records
-        self._by_id = by_id
-        logger.info("Loaded %d Jan Aushadhi Kendras from %s", len(records), self.csv_path.name)
-        return self._records
-
-    def get_nearby_kendras(
+    async def get_nearby_kendras(
         self,
+        session: AsyncSession,
         lat: float,
         lon: float,
         radius_meters: int = 10000,
         limit: int = 20,
     ) -> NearbyJanAushadhiKendraResponse:
-        records = self._load_records()
-
         delta_lat = radius_meters / 111000.0
         cos_lat = math.cos(math.radians(lat))
         delta_lon = radius_meters / (111000.0 * cos_lat) if abs(cos_lat) > 1e-6 else delta_lat
@@ -117,18 +74,21 @@ class JanAushadhiKendraService:
         min_lat, max_lat = lat - delta_lat, lat + delta_lat
         min_lon, max_lon = lon - delta_lon, lon + delta_lon
 
-        matches = []
-        for rec in records:
-            r_lat = rec["latitude"]
-            r_lon = rec["longitude"]
-            if r_lat is None or r_lon is None:
-                continue
-            if not (min_lat <= r_lat <= max_lat and min_lon <= r_lon <= max_lon):
-                continue
+        stmt = select(JanAushadhiKendra).where(
+            and_(
+                JanAushadhiKendra.latitude.isnot(None),
+                JanAushadhiKendra.longitude.isnot(None),
+                JanAushadhiKendra.latitude.between(min_lat, max_lat),
+                JanAushadhiKendra.longitude.between(min_lon, max_lon),
+            )
+        )
+        rows = (await session.execute(stmt)).scalars().all()
 
-            dist_m = _haversine_meters(lat, lon, r_lat, r_lon)
+        matches = []
+        for row in rows:
+            dist_m = _haversine_meters(lat, lon, row.latitude, row.longitude)
             if dist_m <= radius_meters:
-                payload = dict(rec)
+                payload = _to_response_dict(row)
                 payload["distance_meters"] = round(dist_m, 1)
                 payload["distance_km"] = round(dist_m / 1000.0, 2)
                 matches.append(payload)
@@ -143,8 +103,9 @@ class JanAushadhiKendraService:
             kendras=sliced,
         )
 
-    def search_kendras(
+    async def search_kendras(
         self,
+        session: AsyncSession,
         state_name: Optional[str] = None,
         district_name: Optional[str] = None,
         pincode: Optional[str] = None,
@@ -152,31 +113,42 @@ class JanAushadhiKendraService:
         page: int = 1,
         limit: int = 20,
     ) -> JanAushadhiKendraPaginatedResponse:
-        records = self._load_records()
+        filters = []
+        if state_name and state_name.strip():
+            filters.append(func.lower(JanAushadhiKendra.state) == state_name.strip().lower())
+        if district_name and district_name.strip():
+            filters.append(func.lower(JanAushadhiKendra.district) == district_name.strip().lower())
+        if pincode and pincode.strip():
+            filters.append(JanAushadhiKendra.pincode == pincode.strip())
+        if query_str and query_str.strip():
+            q_pat = f"%{query_str.strip()}%"
+            filters.append(
+                or_(
+                    JanAushadhiKendra.kendra_id.ilike(q_pat),
+                    JanAushadhiKendra.kendra_name.ilike(q_pat),
+                    JanAushadhiKendra.address.ilike(q_pat),
+                    JanAushadhiKendra.district.ilike(q_pat),
+                    JanAushadhiKendra.state.ilike(q_pat),
+                )
+            )
 
-        s_clean = state_name.strip().lower() if state_name else None
-        d_clean = district_name.strip().lower() if district_name else None
-        p_clean = pincode.strip() if pincode else None
-        q_clean = query_str.strip().lower() if query_str else None
+        base_stmt = select(JanAushadhiKendra)
+        count_stmt = select(func.count(JanAushadhiKendra.id))
+        if filters:
+            base_stmt = base_stmt.where(and_(*filters))
+            count_stmt = count_stmt.where(and_(*filters))
 
-        filtered = []
-        for rec in records:
-            if s_clean and rec["state"].lower() != s_clean:
-                continue
-            if d_clean and rec["district"].lower() != d_clean:
-                continue
-            if p_clean and rec["pincode"] != p_clean:
-                continue
-            if q_clean:
-                haystack = f"{rec['kendra_id']} {rec['kendra_name']} {rec['address'] or ''} {rec['district']} {rec['state']}".lower()
-                if q_clean not in haystack:
-                    continue
-            filtered.append(rec)
-
-        total_count = len(filtered)
+        total_count = (await session.execute(count_stmt)).scalar() or 0
         total_pages = math.ceil(total_count / limit) if limit > 0 and total_count > 0 else 1
-        start = (page - 1) * limit
-        page_items = [JanAushadhiKendraResponse(**r) for r in filtered[start : start + limit]]
+        offset = (page - 1) * limit
+
+        rows = (
+            await session.execute(
+                base_stmt.order_by(JanAushadhiKendra.id.asc()).offset(offset).limit(limit)
+            )
+        ).scalars().all()
+
+        page_items = [JanAushadhiKendraResponse(**_to_response_dict(r)) for r in rows]
 
         return JanAushadhiKendraPaginatedResponse(
             total_count=total_count,
@@ -186,20 +158,44 @@ class JanAushadhiKendraService:
             kendras=page_items,
         )
 
-    def get_location_hierarchy(self, state_name: Optional[str] = None) -> KendraLocationHierarchyResponse:
-        records = self._load_records()
-        if not state_name:
-            states = sorted({r["state"] for r in records if r["state"]})
+    async def get_location_hierarchy(
+        self,
+        session: AsyncSession,
+        state_name: Optional[str] = None,
+    ) -> KendraLocationHierarchyResponse:
+        if not state_name or not state_name.strip():
+            stmt = (
+                select(JanAushadhiKendra.state)
+                .distinct()
+                .where(JanAushadhiKendra.state.isnot(None))
+                .order_by(JanAushadhiKendra.state.asc())
+            )
+            states = [s for s in (await session.execute(stmt)).scalars().all() if s]
             return KendraLocationHierarchyResponse(states=states)
 
         s_clean = state_name.strip().lower()
-        districts = sorted({r["district"] for r in records if r["state"].lower() == s_clean and r["district"]})
+        stmt = (
+            select(JanAushadhiKendra.district)
+            .distinct()
+            .where(
+                func.lower(JanAushadhiKendra.state) == s_clean,
+                JanAushadhiKendra.district.isnot(None),
+            )
+            .order_by(JanAushadhiKendra.district.asc())
+        )
+        districts = [d for d in (await session.execute(stmt)).scalars().all() if d]
         return KendraLocationHierarchyResponse(districts=districts)
 
-    def get_kendra_by_id(self, kendra_id: str) -> Optional[JanAushadhiKendraResponse]:
-        self._load_records()
-        item = self._by_id.get(kendra_id.strip().upper())
-        return JanAushadhiKendraResponse(**item) if item else None
+    async def get_kendra_by_id(
+        self,
+        session: AsyncSession,
+        kendra_id: str,
+    ) -> Optional[JanAushadhiKendraResponse]:
+        stmt = select(JanAushadhiKendra).where(
+            func.upper(JanAushadhiKendra.kendra_id) == kendra_id.strip().upper()
+        )
+        row = (await session.execute(stmt)).scalars().first()
+        return JanAushadhiKendraResponse(**_to_response_dict(row)) if row else None
 
 
 jan_aushadhi_kendra_service = JanAushadhiKendraService()
