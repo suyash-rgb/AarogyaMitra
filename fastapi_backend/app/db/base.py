@@ -52,3 +52,8 @@ try:
     from app.db.models.healthcare_facility import HealthcareFacility
 except ImportError:
     pass
+
+try:
+    from app.db.models.conversation import Conversation, ConversationMessage
+except ImportError:
+    pass

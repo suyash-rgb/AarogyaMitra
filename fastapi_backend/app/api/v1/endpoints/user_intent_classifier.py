@@ -9,6 +9,7 @@ from app.schemas.user_intent_classifier import (
     IntentRequest, IntentResponse, IntentEnum, ExtractedSlots
 )
 from app.services.laya_service import laya_service
+from app.services.conversation_memory_service import conversation_memory_service
 from app.services.healthcare_schemes_service import HealthCareSchemesService
 from app.services.govt_healthcare_facility_service import GovtHealthcareFacilityService
 from app.services.translation_service import translation_service as shared_translation_service
@@ -95,6 +96,20 @@ async def classify_and_route_user_intent(
     intent, confidence, method = laya_service.classify_intent(classification_text)
 
     logger.info(f"Query: '{query}' -> Intent: {intent} (Confidence: {confidence}, Method: {method})")
+
+    # Load active conversation context so follow-ups inherit state & log injected context
+    ctx = await conversation_memory_service.get_active_context(
+        device_id=deviceId,
+        conversation_id=req.conversation_id,
+        db=db,
+        target_intent=intent.value if hasattr(intent, "value") else str(intent),
+    )
+    if not extracted_slots.state and ctx["active_entities"].get("state"):
+        extracted_slots.state = ctx["active_entities"]["state"]
+    logger.info(
+        f"[Router | {ctx['device_id']} | {ctx['conversation_id']}]\n"
+        f"{conversation_memory_service.format_context_injected(ctx['history'], classification_text)}"
+    )
 
     # Step 3: Execute Target Service API / Orchestration Handler
     response_data: Dict[str, Any] = {}
@@ -189,6 +204,21 @@ async def classify_and_route_user_intent(
             )
         except Exception as e:
             logger.warning(f"Response translation failed for '{effective_src_lang}': {e}")
+
+    # Persist lightweight turn metadata for non-LLM direct intents (H1, H2, H4, H6)
+    intent_val = intent.value if hasattr(intent, "value") else str(intent)
+    if intent not in [IntentEnum.SYMPTOM_TRIAGE_REMEDY, IntentEnum.GENERAL_MEDICAL_QA, IntentEnum.GOVT_SCHEME_ELIGIBILITY, IntentEnum.GOVT_SCHEMES_DISCOVERY]:
+        await conversation_memory_service.append_turn(
+            device_id=deviceId,
+            conversation_id=ctx["conversation_id"],
+            user_en=classification_text,
+            assistant_en=str(response_data.get("message") or ""),
+            user_native=query,
+            assistant_native=str(response_data.get("message") or ""),
+            intent=intent_val,
+            entity_updates={"state": extracted_slots.state, "specialty": extracted_slots.specialty},
+            db=db,
+        )
 
     return IntentResponse(
         intent=intent,

@@ -28,6 +28,11 @@ class Settings(BaseSettings):
     VALKEY_RAG_TTL_SECONDS: int = 86400
     VALKEY_INTENT_TTL_SECONDS: int = 604800
 
+    # Conversation Context Injection Settings (loaded from .env)
+    CONTEXT_MAX_TURNS: int
+    CONTEXT_INACTIVITY_TTL_SECONDS: int
+    CONTEXT_MAX_CHARS: int
+
     @property
     def resolved_ola_maps_api_key(self) -> str:
         return self.OLA_MAPS_KRUTRIM_CLOUD_API_KEY or ""

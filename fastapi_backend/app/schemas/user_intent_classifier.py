@@ -26,6 +26,7 @@ class UserContext(BaseModel):
 class IntentRequest(BaseModel):
     query: str
     user_context: Optional[UserContext] = None
+    conversation_id: Optional[str] = None
 
 class ExtractedSlots(BaseModel):
     specialty: Optional[str] = None
@@ -41,4 +42,5 @@ class IntentResponse(BaseModel):
     translated_query: Optional[str] = None
     extracted_slots: ExtractedSlots
     response_data: Optional[Dict[str, Any]] = None
+    conversation_id: Optional[str] = None
 

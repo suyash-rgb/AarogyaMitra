@@ -6,6 +6,7 @@ class LLMQueryRequest(BaseModel):
     src_lang: Optional[str] = Field(None, description="Optional source language tag (e.g. hin_Deva, ben_Beng). Auto-detected via IndicLID if null.")
     system_prompt: Optional[str] = Field(None, description="Optional custom system prompt")
     target_intent: Optional[str] = Field(None, description="The classified intent of the user query")
+    conversation_id: Optional[str] = Field(None, description="Optional conversation UUID for bounded multi-turn context injection")
     max_tokens: Optional[int] = Field(512, description="Maximum response tokens")
     temperature: Optional[float] = Field(0.7, description="Sampling temperature")
     top_p: Optional[float] = Field(0.9, description="Top-p nucleus sampling parameter")
@@ -19,3 +20,4 @@ class LLMQueryResponse(BaseModel):
     execution_time_sec: float = Field(..., description="Total processing time in seconds")
     usage: Optional[Dict[str, Any]] = Field(None, description="Token usage stats")
     model_name: str = Field(..., description="Name of the model file used")
+    conversation_id: Optional[str] = Field(None, description="Resolved conversation thread ID")

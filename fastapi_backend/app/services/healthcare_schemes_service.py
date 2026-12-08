@@ -2,6 +2,7 @@ from app.core.prompts import IntentEnum, build_dynamic_user_prompt
 import hashlib
 import logging
 from app.services.cache_service import cache_service
+from app.services.conversation_memory_service import conversation_memory_service
 from app.services.telemetry_service import telemetry_service
 from app.core.config import settings
 
@@ -174,24 +175,62 @@ class HealthCareSchemesService:
         state: Optional[str] = None,
         top_k: int = 4,
         min_score: float = 0.58,
-        trace_id: Optional[str] = None
+        trace_id: Optional[str] = None,
+        device_id: Optional[str] = None,
+        conversation_id: Optional[str] = None,
     ) -> RAGSearchResponse:
-        query_clean = user_query.lower().strip()
-        state_clean = (state or "").lower().strip()
-        query_hash = hashlib.sha256(f"{query_clean}:{state_clean}:{top_k}:{min_score}".encode("utf-8")).hexdigest()
+        # Load active conversation context (last 4 turns within 1-hour inactivity window)
+        ctx = await conversation_memory_service.get_active_context(
+            device_id=device_id,
+            conversation_id=conversation_id,
+            db=db,
+            target_intent=IntentEnum.GOVT_SCHEME_ELIGIBILITY.value,
+        )
+        history = ctx["history"]
+        search_query, was_rewritten = conversation_memory_service.contextualize_scheme_query(
+            user_query, ctx["active_entities"]
+        )
+        context_log = conversation_memory_service.format_context_injected(history, user_query)
+        logger.info(f"[RAG | {ctx['device_id']} | {ctx['conversation_id']}]\n{context_log}")
+
+        # Prefer active session state if not explicitly provided in this request
+        effective_state = state or ctx["active_entities"].get("state")
+
+        query_clean = search_query.lower().strip()
+        state_clean = (effective_state or "").lower().strip()
+        hist_digest = hashlib.sha256(
+            "|".join(f"{m['role']}:{m['content']}" for m in history).encode("utf-8")
+        ).hexdigest()[:12] if history else "nohist"
+        query_hash = hashlib.sha256(
+            f"{query_clean}:{state_clean}:{top_k}:{min_score}:{hist_digest}".encode("utf-8")
+        ).hexdigest()
 
         cached_dict = cache_service.get(namespace="rag", key=query_hash)
         if cached_dict is not None and isinstance(cached_dict, dict):
             logger.info(f"RAG Cache HIT (2-Tier) for key: {query_hash[:20]}...")
-            return RAGSearchResponse(**cached_dict)
+            cached_resp = RAGSearchResponse(**cached_dict)
+            cached_scheme = cached_resp.retrieved_chunks[0].scheme_name if cached_resp.retrieved_chunks else None
+            resolved_id = await conversation_memory_service.append_turn(
+                device_id=device_id,
+                conversation_id=ctx["conversation_id"],
+                user_en=user_query,
+                assistant_en=cached_resp.answer,
+                intent=IntentEnum.GOVT_SCHEME_ELIGIBILITY.value,
+                entity_updates={"scheme": cached_scheme, "state": effective_state},
+                db=db,
+            )
+            cached_resp.conversation_id = resolved_id
+            cached_resp.contextualized_query = search_query if was_rewritten else None
+            return cached_resp
+
         embed_model = get_embed_model()
-        query_vec = list(embed_model.embed([user_query]))[0].tolist()
+        query_vec = list(embed_model.embed([search_query]))[0].tolist()
 
         emb_query = select(HealthSchemeEmbedding, HealthScheme.scheme_name, HealthScheme.state)\
             .join(HealthScheme, HealthScheme.id == HealthSchemeEmbedding.scheme_id)
 
-        if state:
-            emb_query = emb_query.filter(or_(HealthScheme.state.ilike(f"%{state}%"), HealthScheme.state == "Pan India"))
+        if effective_state:
+            emb_query = emb_query.filter(or_(HealthScheme.state.ilike(f"%{effective_state}%"), HealthScheme.state == "Pan India"))
         else:
             emb_query = emb_query.filter(or_(HealthScheme.level == 'Central', HealthScheme.state == 'Pan India'))
 
@@ -217,7 +256,7 @@ class HealthCareSchemesService:
         vector_ranks = {item[1].id: rank + 1 for rank, item in enumerate(vector_scored)}
 
         # 2. Sparse Lexical Search (Filtered Keyword Match)
-        query_terms = set(t.lower() for t in re.findall(r'\w+', user_query) if len(t) > 2 and t.lower() not in STOP_WORDS)
+        query_terms = set(t.lower() for t in re.findall(r'\w+', search_query) if len(t) > 2 and t.lower() not in STOP_WORDS)
         
         lexical_scored = []
         if query_terms:
@@ -238,7 +277,7 @@ class HealthCareSchemesService:
         all_candidates = set(vector_ranks.keys()) | {item[1].id for item in lexical_scored if item[0] >= 2}
         emb_map = {emb_obj.id: (emb_obj, scheme_name, scheme_state) for emb_obj, scheme_name, scheme_state in rows}
 
-        query_lower = user_query.lower()
+        query_lower = search_query.lower()
         for emb_id in all_candidates:
             v_rank = vector_ranks.get(emb_id, None)
             l_rank = lexical_ranks.get(emb_id, None)
@@ -322,9 +361,10 @@ class HealthCareSchemesService:
         try:
             llm_service = get_llm_service()
             llm_res = llm_service.generate_response(
-                prompt=user_query,
+                prompt=search_query if was_rewritten else user_query,
                 context=context_str,
                 target_intent=IntentEnum.GOVT_SCHEME_ELIGIBILITY.value,
+                history=history,
                 max_tokens=256,
                 temperature=0.3,
                 trace_id=trace_id
@@ -374,10 +414,22 @@ class HealthCareSchemesService:
         elif not llm_answer:
             llm_answer = "No relevant health scheme details were found for your query criteria."
 
+        top_scheme_name = top_items[0][3] if top_items else ctx["active_entities"].get("scheme")
+        resolved_conv_id = await conversation_memory_service.append_turn(
+            device_id=device_id,
+            conversation_id=ctx["conversation_id"],
+            user_en=user_query,
+            assistant_en=llm_answer,
+            intent=IntentEnum.GOVT_SCHEME_ELIGIBILITY.value,
+            entity_updates={"scheme": top_scheme_name, "state": effective_state},
+            db=db,
+        )
         response_obj = RAGSearchResponse(
             query=user_query,
             answer=llm_answer,
-            retrieved_chunks=retrieved_chunks
+            retrieved_chunks=retrieved_chunks,
+            conversation_id=resolved_conv_id,
+            contextualized_query=search_query if was_rewritten else None,
         )
         cache_service.set(
             namespace="rag",

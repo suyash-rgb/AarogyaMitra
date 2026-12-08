@@ -48,9 +48,15 @@ async def get_scheme_detail(id_or_slug: str, db: AsyncSession = Depends(get_sess
 @router.post("/rag/search", response_model=RAGSearchResponse)
 async def rag_hybrid_search(
     req: RAGSearchRequest,
-    db: AsyncSession = Depends(get_session)
-, deviceId: str = Query(..., description="Device ID")):
-    """Perform hybrid vector & relational search and generate Groq AI answer."""
+    db: AsyncSession = Depends(get_session),
+    deviceId: str = Query(..., description="Device ID"),
+):
+    """Perform hybrid vector & relational search with bounded conversation context injection."""
     return await HealthCareSchemesService.perform_rag_hybrid_search(
-        db=db, user_query=req.query, state=req.state, top_k=req.top_k
+        db=db,
+        user_query=req.query,
+        state=req.state,
+        top_k=req.top_k,
+        device_id=deviceId,
+        conversation_id=req.conversation_id,
     )

@@ -65,6 +65,7 @@ class RAGSearchRequest(BaseModel):
     query: str
     state: Optional[str] = None
     top_k: int = 4
+    conversation_id: Optional[str] = None
 
 class RAGChunkResponse(BaseModel):
     scheme_id: int
@@ -78,3 +79,5 @@ class RAGSearchResponse(BaseModel):
     query: str
     answer: str
     retrieved_chunks: List[RAGChunkResponse]
+    conversation_id: Optional[str] = None
+    contextualized_query: Optional[str] = None

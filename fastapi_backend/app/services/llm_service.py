@@ -72,7 +72,8 @@ class LLMService:
         top_p: float = 0.9,
         repeat_penalty: float = 1.15,
         stop: Optional[List[str]] = None,
-        trace_id: Optional[str] = None
+        trace_id: Optional[str] = None,
+        history: Optional[List[Dict[str, str]]] = None
     ) -> Dict[str, Any]:
         if self._model is None:
             self._initialize_model()
@@ -87,8 +88,17 @@ class LLMService:
             context=context
         ) if context else prompt
 
+        history_blocks = ""
+        if history:
+            for msg in history:
+                role = "user" if msg.get("role") == "user" else "assistant"
+                content = (msg.get("content") or "").strip()
+                if content:
+                    history_blocks += f"<|im_start|>{role}\n{content}<|im_end|>\n"
+
         formatted_prompt = (
             f"<|im_start|>system\n{sys_prompt}<|im_end|>\n"
+            f"{history_blocks}"
             f"<|im_start|>user\n{effective_user_prompt}<|im_end|>\n"
             f"<|im_start|>assistant\n"
         )
