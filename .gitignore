@@ -165,3 +165,4 @@ fastapi_backend/data/qdrant_storage/
 fastapi_backend/datasets/rag vector-db/*.md
 
 *.jsonl
+/issue39_romanized_lid_notes.md

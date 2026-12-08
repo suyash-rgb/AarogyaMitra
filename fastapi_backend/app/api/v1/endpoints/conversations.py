@@ -79,3 +79,15 @@ async def reset_conversation_context(
         "device_id": effective_device_id,
         "conversation_id": cleared_id,
     }
+
+
+@router.get("/active")
+async def list_active_conversations(db: AsyncSession = Depends(get_session)):
+    """List all active (deviceId, conversation_id) sessions within the 1-hour TTL window."""
+    sessions = await conversation_memory_service.list_active_sessions(db=db)
+    return {
+        "active_count": len(sessions),
+        "max_turns": conversation_memory_service.max_turns,
+        "inactivity_ttl_seconds": conversation_memory_service.inactivity_ttl,
+        "sessions": sessions,
+    }

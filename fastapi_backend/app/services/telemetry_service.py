@@ -216,4 +216,301 @@ class TelemetryService:
             "nodes": summary_by_node
         }
 
+    NODE_ALIAS_MAP = {
+        "voice_stt_recognition": "N3a",
+        "full_voice_pipeline": "N3a",
+        "indic_lid": "N3b",
+        "indic_xlit": "N5",
+        "nllb_translation": "N6",
+        "laya_intent_classifier": "N7",
+        "emergency_dispatch": "H1",
+        "facility_db_search": "H2",
+        "rag_hybrid_search": "H3",
+        "scheme_db_search": "H3",
+        "qdrant_vector_retrieval": "H5",
+        "direct_light_engine": "H6",
+        "conversation_memory": "M1",
+        "qwen_llm_generation": "N12",
+        "tts_speech_synthesis": "N14",
+    }
+
+    def _read_all_spans(self) -> List[Dict[str, Any]]:
+        if not os.path.exists(self.jsonl_path):
+            return []
+        spans: List[Dict[str, Any]] = []
+        try:
+            with open(self.jsonl_path, "r", encoding="utf-8") as f:
+                for line in f:
+                    if not line.strip():
+                        continue
+                    try:
+                        spans.append(json.loads(line))
+                    except Exception:
+                        continue
+        except Exception as e:
+            logger.error(f"Error reading all spans: {e}")
+        return spans
+
+    def _read_llm_evals(self) -> List[Dict[str, Any]]:
+        eval_path = os.path.join(self.log_dir, "llm_evaluations.jsonl")
+        if not os.path.exists(eval_path):
+            return []
+        entries: List[Dict[str, Any]] = []
+        try:
+            with open(eval_path, "r", encoding="utf-8") as f:
+                for line in f:
+                    if not line.strip():
+                        continue
+                    try:
+                        entries.append(json.loads(line))
+                    except Exception:
+                        continue
+        except Exception as e:
+            logger.error(f"Error reading llm_evaluations.jsonl: {e}")
+        return entries
+
+    @staticmethod
+    def _parse_iso(ts: Optional[str]) -> Optional[float]:
+        if not ts:
+            return None
+        try:
+            return datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp()
+        except Exception:
+            return None
+
+    def get_traces(
+        self,
+        limit: int = 50,
+        intent: Optional[str] = None,
+        track: Optional[str] = None,
+        status: Optional[str] = None,
+        lang: Optional[str] = None,
+        search: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
+        spans = self._read_all_spans()
+        grouped: Dict[str, List[Dict[str, Any]]] = {}
+        for sp in spans:
+            tid = sp.get("trace_id")
+            if not tid:
+                continue
+            grouped.setdefault(tid, []).append(sp)
+
+        traces: List[Dict[str, Any]] = []
+        for tid, sp_list in grouped.items():
+            # Pick metadata across spans in this trace
+            trace_intent = None
+            query_snippet = None
+            device_id = None
+            conversation_id = None
+            lang_tag = None
+            path_type = "Full LLM"
+            has_error = False
+            any_cache_hit = False
+            has_llm = False
+            has_rag = False
+            has_bypass = False
+            has_vision = False
+            total_ms = 0.0
+
+            for s in sp_list:
+                meta = s.get("meta") or {}
+                metrics = s.get("metrics") or {}
+                nname = s.get("node_name", "")
+                if s.get("status") == "ERROR":
+                    has_error = True
+                if metrics.get("cache_hit"):
+                    any_cache_hit = True
+                if nname == "qwen_llm_generation":
+                    has_llm = True
+                if nname in ("rag_hybrid_search", "qdrant_vector_retrieval"):
+                    has_rag = True
+                if nname in ("emergency_dispatch", "direct_light_engine"):
+                    has_bypass = True
+                if "vision" in nname or "ocr" in nname:
+                    has_vision = True
+
+                trace_intent = trace_intent or meta.get("intent") or meta.get("target_intent") or metrics.get("predicted_intent")
+                query_snippet = query_snippet or meta.get("query") or meta.get("snippet")
+                device_id = device_id or meta.get("device_id")
+                conversation_id = conversation_id or meta.get("conversation_id")
+                lang_tag = lang_tag or meta.get("lang_tag") or meta.get("src_lang")
+                if nname != "full_voice_pipeline":
+                    total_ms += float(s.get("duration_ms") or 0.0)
+
+            # Use full_voice_pipeline duration if recorded
+            for s in sp_list:
+                if s.get("node_name") == "full_voice_pipeline":
+                    total_ms = float(s.get("duration_ms") or total_ms)
+                    break
+
+            if has_vision:
+                path_type = "Vision"
+            elif has_bypass and not has_llm:
+                path_type = "Direct Bypass"
+            elif has_rag:
+                path_type = "RAG"
+            elif has_llm:
+                path_type = "Full LLM"
+            else:
+                path_type = "Router"
+
+            trace_status = "ERROR" if has_error else ("BYPASSED_LLM" if (has_bypass and not has_llm) else ("CACHE_HIT" if any_cache_hit else "SUCCESS"))
+            trace_track = "Track B Vision" if has_vision else "Track A"
+            latest_ts = sp_list[-1].get("timestamp", "")
+
+            if intent and (trace_intent or "").upper() != intent.upper():
+                continue
+            if track and trace_track != track:
+                continue
+            if status and trace_status != status:
+                continue
+            if lang and (lang_tag or "").lower() != lang.lower():
+                continue
+            if search:
+                q_low = search.lower()
+                hay = f"{tid} {query_snippet or ''} {device_id or ''} {conversation_id or ''} {trace_intent or ''}".lower()
+                if q_low not in hay:
+                    continue
+
+            traces.append({
+                "trace_id": tid,
+                "timestamp": latest_ts,
+                "query_snippet": query_snippet or "(no query metadata)",
+                "intent": trace_intent or "UNKNOWN",
+                "track": trace_track,
+                "path": path_type,
+                "status": trace_status,
+                "lang_tag": lang_tag or "eng_Latn",
+                "device_id": device_id or "unknown",
+                "conversation_id": conversation_id,
+                "total_ms": round(total_ms, 2),
+                "span_count": len(sp_list),
+            })
+
+        traces.sort(key=lambda t: t.get("timestamp") or "", reverse=True)
+        return traces[:limit]
+
+    def get_trace_detail(self, trace_id: str) -> Optional[Dict[str, Any]]:
+        spans = [s for s in self._read_all_spans() if s.get("trace_id") == trace_id]
+        if not spans:
+            return None
+
+        # Waterfall offset calculation
+        t0 = self._parse_iso(spans[0].get("timestamp"))
+        waterfall = []
+        node_states: Dict[str, Dict[str, Any]] = {}
+        device_id = None
+        conversation_id = None
+        intent = None
+        query = None
+
+        for sp in spans:
+            meta = sp.get("meta") or {}
+            metrics = sp.get("metrics") or {}
+            nname = sp.get("node_name", "")
+            ts_val = self._parse_iso(sp.get("timestamp"))
+            offset_ms = round(max(0.0, (ts_val - t0) * 1000.0), 2) if (t0 and ts_val) else 0.0
+
+            device_id = device_id or meta.get("device_id")
+            conversation_id = conversation_id or meta.get("conversation_id")
+            intent = intent or meta.get("intent") or meta.get("target_intent") or metrics.get("predicted_intent")
+            query = query or meta.get("query") or meta.get("snippet")
+
+            item = {
+                "node_name": nname,
+                "graph_node_id": self.NODE_ALIAS_MAP.get(nname),
+                "timestamp": sp.get("timestamp"),
+                "offset_ms": offset_ms,
+                "duration_ms": sp.get("duration_ms", 0.0),
+                "ttft_ms": sp.get("ttft_ms"),
+                "status": "CACHE_HIT" if metrics.get("cache_hit") else sp.get("status", "SUCCESS"),
+                "error": sp.get("error"),
+                "metrics": metrics,
+                "meta": meta,
+            }
+            waterfall.append(item)
+
+            gid = self.NODE_ALIAS_MAP.get(nname)
+            if gid:
+                st = "CACHE_HIT" if metrics.get("cache_hit") else sp.get("status", "SUCCESS")
+                node_states[gid] = {
+                    "status": st,
+                    "duration_ms": sp.get("duration_ms", 0.0),
+                    "ttft_ms": sp.get("ttft_ms"),
+                    "node_name": nname,
+                    "metrics": metrics,
+                    "meta": meta,
+                }
+
+            # Mark handler node from intent classification if handler didn't emit a dedicated span
+            if nname == "laya_intent_classifier":
+                intent_map = {
+                    "EMERGENCY_CRITICAL": "H1",
+                    "FACILITY_LOCATOR": "H2",
+                    "GOVT_SCHEME_ELIGIBILITY": "H3",
+                    "MEDICINE_GENERIC_SEARCH": "H4",
+                    "SYMPTOM_TRIAGE_REMEDY": "H5",
+                    "OUT_OF_SCOPE_GENERAL": "H6",
+                }
+                h_id = intent_map.get(str(metrics.get("predicted_intent") or ""))
+                if h_id and h_id not in node_states:
+                    node_states[h_id] = {"status": "EXECUTED", "duration_ms": 0.0, "node_name": h_id}
+
+        # Match any llm_evaluations entry by trace_id
+        llm_eval = None
+        for ev in reversed(self._read_llm_evals()):
+            if ev.get("trace_id") == trace_id:
+                llm_eval = ev
+                break
+
+        return {
+            "trace_id": trace_id,
+            "device_id": device_id or "unknown",
+            "conversation_id": conversation_id,
+            "intent": intent or "UNKNOWN",
+            "query": query,
+            "spans": waterfall,
+            "node_states": node_states,
+            "llm_evaluation": llm_eval,
+        }
+
+    def get_overview_metrics(self) -> Dict[str, Any]:
+        traces = self.get_traces(limit=500)
+        durations = sorted(t["total_ms"] for t in traces if t["total_ms"] > 0)
+        p50 = round(durations[len(durations) // 2], 2) if durations else 0.0
+        p95 = round(durations[min(int(len(durations) * 0.95), len(durations) - 1)], 2) if durations else 0.0
+
+        evals = self._read_llm_evals()[-100:]
+        tps_vals = [
+            round(e["usage"]["completion_tokens"] / e["execution_time_sec"], 2)
+            for e in evals
+            if e.get("execution_time_sec") and e.get("usage", {}).get("completion_tokens")
+        ]
+        ttft_vals = [e["ttft_ms"] for e in evals if e.get("ttft_ms") is not None]
+
+        return {
+            "total_traces_24h": len(traces),
+            "p50_latency_ms": p50,
+            "p95_latency_ms": p95,
+            "avg_tokens_per_sec": round(sum(tps_vals) / len(tps_vals), 2) if tps_vals else 0.0,
+            "avg_ttft_ms": round(sum(ttft_vals) / len(ttft_vals), 2) if ttft_vals else 0.0,
+        }
+
+    def get_graph_metrics(self) -> Dict[str, Any]:
+        perf = self.get_node_performance_summary()
+        graph_nodes: Dict[str, Dict[str, Any]] = {}
+        for raw_name, stats in perf.get("nodes", {}).items():
+            gid = self.NODE_ALIAS_MAP.get(raw_name, raw_name)
+            avg_ms = stats.get("avg_duration_ms", 0.0)
+            bucket = "fast" if avg_ms < 40 else ("medium" if avg_ms < 600 else "slow")
+            graph_nodes[gid] = {
+                "raw_node_name": raw_name,
+                **stats,
+                "heatmap_bucket": bucket,
+            }
+        return {
+            "total_spans": perf.get("total_spans", 0),
+            "nodes": graph_nodes,
+        }
+
 telemetry_service = TelemetryService.get_instance()
