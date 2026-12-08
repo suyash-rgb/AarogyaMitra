@@ -190,6 +190,8 @@ class LLMService:
                     "prompt": effective_user_prompt,
                     "system_prompt": sys_prompt,
                     "target_intent": target_intent,
+                    "history_messages": len(history) if history else 0,
+                    "formatted_prompt": formatted_prompt,
                     "max_tokens": max_tokens,
                     "temperature": temperature,
                     "top_p": top_p,

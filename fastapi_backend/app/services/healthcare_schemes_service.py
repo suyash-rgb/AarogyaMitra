@@ -345,18 +345,58 @@ class HealthCareSchemesService:
                 chunk_text=emb_obj.chunk_text,
                 score=round(score, 4)
             ))
-            context_passages.append(f"• {scheme_name} ({scheme_state}): {emb_obj.chunk_text[:250]}...")
-
-        context_str = "\n".join(context_passages)
-
-        llm_answer = ""
 
         if not retrieved_chunks:
             return RAGSearchResponse(
                 query=user_query,
                 answer="No relevant health schemes matched your search criteria with sufficient confidence.",
-                retrieved_chunks=[]
+                retrieved_chunks=[],
+                conversation_id=ctx["conversation_id"],
+                contextualized_query=search_query if was_rewritten else None,
             )
+
+        # Build rich, focused context from the top matched PostgreSQL HealthScheme record
+        top_scheme_id = top_items[0][2].scheme_id
+        scheme_res = await db.execute(select(HealthScheme).filter(HealthScheme.id == top_scheme_id))
+        top_scheme_obj = scheme_res.scalars().first()
+
+        q_focus = search_query.lower()
+        is_elig_q = any(w in q_focus for w in ["eligib", "qualify", "who can", "criteria", "qualification"])
+        is_apply_q = any(w in q_focus for w in ["apply", "application", "document", "register", "avail", "how to", "process", "card"])
+        is_ben_q = any(w in q_focus for w in ["benefit", "cover", "amount", "cashless", "money"])
+
+        if top_scheme_obj is not None:
+            parts = [f"Primary Scheme: {top_scheme_obj.scheme_name} ({top_scheme_obj.state})"]
+            overview = (top_scheme_obj.brief_description or top_scheme_obj.description or "").strip()
+            if overview:
+                parts.append(f"Overview: {overview[:450]}")
+            if is_apply_q and top_scheme_obj.application_process:
+                parts.append(f"Application Process:\n{top_scheme_obj.application_process.strip()[:1800]}")
+            if is_elig_q and top_scheme_obj.eligibility:
+                parts.append(f"Eligibility Criteria:\n{top_scheme_obj.eligibility.strip()[:1800]}")
+            if is_ben_q and top_scheme_obj.benefits:
+                parts.append(f"Key Benefits:\n{top_scheme_obj.benefits.strip()[:1400]}")
+            if not (is_apply_q or is_elig_q or is_ben_q):
+                if top_scheme_obj.benefits:
+                    parts.append(f"Key Benefits:\n{top_scheme_obj.benefits.strip()[:700]}")
+                if top_scheme_obj.eligibility:
+                    parts.append(f"Eligibility Criteria:\n{top_scheme_obj.eligibility.strip()[:700]}")
+                if top_scheme_obj.application_process:
+                    parts.append(f"Application Process:\n{top_scheme_obj.application_process.strip()[:700]}")
+            context_str = "\n\n".join(parts)
+        else:
+            context_str = f"• {top_items[0][3]} ({top_items[0][4]}): {top_items[0][2].chunk_text[:1800]}"
+
+        llm_answer = ""
+
+        # Compact prior assistant turns so Qwen 2B tracks topic without verbatim copy-looping
+        rag_history = [
+            {
+                "role": m["role"],
+                "content": (m["content"][:140] + "...") if m["role"] == "assistant" and len(m["content"]) > 140 else m["content"],
+            }
+            for m in history
+        ]
 
         try:
             llm_service = get_llm_service()
@@ -364,9 +404,9 @@ class HealthCareSchemesService:
                 prompt=search_query if was_rewritten else user_query,
                 context=context_str,
                 target_intent=IntentEnum.GOVT_SCHEME_ELIGIBILITY.value,
-                history=history,
+                history=rag_history,
                 max_tokens=256,
-                temperature=0.3,
+                temperature=0.2,
                 trace_id=trace_id
             )
             llm_answer = llm_res.get("response", "").strip()

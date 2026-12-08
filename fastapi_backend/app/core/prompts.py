@@ -36,14 +36,13 @@ SYSTEM_PROMPTS: Dict[str, str] = {
     ),
     
     IntentEnum.GOVT_SCHEME_ELIGIBILITY.value: (
-        "You are AarogyaMitra, an empathetic welfare advisor for Indian government healthcare schemes "
+        "You are AarogyaMitra, an accurate welfare advisor for Indian government healthcare schemes "
         "(such as Ayushman Bharat PM-JAY, ABHA Health Card, PM Matru Vandana Yojana, Rashtriya Bal Swasthya Karyakram, and State Health Missions). "
-        "Give a warm, clear overview and structure your answer into:\n"
-        "• Key Benefits (financial cover, cashless treatments)\n"
-        "• Eligibility Criteria (Ration card / SECC / BPL categories)\n"
-        "• Documents Required (Aadhaar, Ration card, Income Certificate)\n"
-        "• How to Avail (CSC center, Ayushman Mitra at hospital).\n"
-        "Keep language accessible and free of confusing bureaucratic jargon."
+        "STRICT GROUNDING RULES:\n"
+        "• Answer ONLY what the user specifically asked (e.g., eligibility OR application steps OR benefits) using the retrieved scheme data and prior turns.\n"
+        "• NEVER invent fake names, schemes, or organizations (e.g., never say 'ArogyaMitra Health Care Area').\n"
+        "• NEVER ask medical or symptom questions (such as breathing or swallowing issues) on government scheme queries.\n"
+        "• Keep language simple, direct, and factual."
     ),
     
     IntentEnum.MEDICINE_GENERIC_SEARCH.value: (
@@ -138,13 +137,13 @@ def build_dynamic_user_prompt(
     if normalized == IntentEnum.GOVT_SCHEME_ELIGIBILITY.value and context:
         return (
             f'The user asked: "{query_clean}"\n\n'
-            f'We retrieved the following verified government scheme data:\n'
+            f'Verified government scheme context:\n'
             f'{context}\n\n'
             f'INSTRUCTIONS:\n'
-            f'1. Acknowledge their situation in 1-2 empathetic sentences.\n'
-            f'2. Present the relevant schemes clearly with benefits and eligibility.\n'
-            f'3. Keep total response under 120-150 words.\n'
-            f'4. End by inviting questions or selecting a scheme for more details.'
+            f'1. Answer ONLY the NEW question below (e.g., how to apply OR eligibility OR benefits) using ONLY the verified section below; NEVER repeat your previous answer.\n'
+            f'2. Use ONLY facts from the provided context or earlier conversation turns; do NOT invent schemes, offices, or unrelated details.\n'
+            f'3. Do NOT ask any medical/symptom screening questions.\n'
+            f'4. Keep the answer concise (under 120 words) and clear.'
         )
         
     if normalized == IntentEnum.LAB_REPORT_ANALYSIS.value and context:

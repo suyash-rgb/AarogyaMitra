@@ -3,8 +3,8 @@
 Manages per-device conversation history, activity TTL (1 hour), sliding turn cap
 (last 4 turns), entity carry-over, and topic-shift isolation.
 
-Currently backed by an in-memory cachetools.TTLCache because Valkey/Docker may not
-be running locally during development, with optional PostgreSQL durability.
+Currently backed by an in-memory cachetools.TTLCache because Valkey/Docker is not
+running locally during development, with optional PostgreSQL durability.
 """
 
 import copy
@@ -14,7 +14,7 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from cachetools import TTLCache
-from sqlalchemy import desc, select
+from sqlalchemy import delete, desc, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -376,12 +376,25 @@ class ConversationMemoryService:
         self,
         device_id: Optional[str],
         conversation_id: Optional[str],
+        db: Optional[AsyncSession] = None,
     ) -> str:
         dev_id = (device_id or "anonymous-device").strip()
         conv_id = resolve_conversation_id(dev_id, conversation_id)
         key = self._session_key(dev_id, conv_id)
         self._memory_sessions.pop(key, None)
         # TODO (Valkey Migration): cache_service._valkey_client.delete(f"conv:{key}")
+        if db is not None:
+            try:
+                await db.execute(
+                    delete(Conversation).where(
+                        Conversation.id == conv_id,
+                        Conversation.device_id == dev_id,
+                    )
+                )
+                await db.commit()
+            except Exception as e:
+                await db.rollback()
+                logger.warning(f"[ContextMemory] DB reset skipped ({e})")
         logger.info(f"[ContextMemory] Cleared session memory for {key}")
         return conv_id
 
@@ -397,8 +410,6 @@ class ConversationMemoryService:
             lines.append(f"{role_label}: {msg.get('content', '').strip()}")
         if current_user_query is not None and current_user_query.strip():
             lines.append(f"User: {current_user_query.strip()}")
-        else:
-            lines.append("User: ")
         return "\n".join(lines)
 
 

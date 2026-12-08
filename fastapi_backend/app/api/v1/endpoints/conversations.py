@@ -65,12 +65,14 @@ async def reset_conversation_context(
     request: Request,
     deviceId: Optional[str] = Query(None, description="Device ID"),
     conversation_id: Optional[str] = Query(None, description="Conversation UUID to reset"),
+    db: AsyncSession = Depends(get_session),
 ):
-    """Clear the active 1-hour in-memory context window (e.g., on 'New Chat')."""
+    """Clear the active 1-hour in-memory and DB context window (e.g., on 'New Chat')."""
     effective_device_id = (deviceId or request.headers.get("X-Device-ID") or "anonymous-device").strip()
     cleared_id = await conversation_memory_service.reset_conversation(
         device_id=effective_device_id,
         conversation_id=conversation_id,
+        db=db,
     )
     return {
         "status": "reset",
