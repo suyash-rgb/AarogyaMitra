@@ -413,4 +413,86 @@ class ConversationMemoryService:
         return "\n".join(lines)
 
 
+    async def list_active_sessions(self, db: Optional[AsyncSession] = None) -> List[Dict[str, Any]]:
+        """List all non-expired active sessions from in-memory store (plus DB fallback if empty)."""
+        now = datetime.datetime.utcnow()
+        sessions_out: List[Dict[str, Any]] = []
+        seen_keys = set()
+
+        for key in list(self._memory_sessions.keys()):
+            sess = self._memory_sessions.get(key)
+            if not sess or self._is_expired(sess, now=now):
+                continue
+            elapsed = (now - sess["last_activity_at"]).total_seconds()
+            ttl_rem = max(0, int(self.inactivity_ttl - elapsed))
+            msgs = sess.get("messages", [])
+            history_en = [{"role": m["role"], "content": m.get("content_en", "")} for m in msgs]
+            sessions_out.append({
+                "device_id": sess.get("device_id"),
+                "conversation_id": sess.get("conversation_id"),
+                "active_intent": sess.get("active_intent"),
+                "active_entities": sess.get("active_entities") or {},
+                "turns_used": len(msgs) // 2,
+                "max_turns": self.max_turns,
+                "ttl_seconds_remaining": ttl_rem,
+                "last_activity_at": sess["last_activity_at"].isoformat() + "Z",
+                "context_text": self.format_context_injected(history_en),
+                "messages": msgs,
+            })
+            seen_keys.add((sess.get("device_id"), sess.get("conversation_id")))
+
+        if db is not None:
+            try:
+                cutoff = now - datetime.timedelta(seconds=self.inactivity_ttl)
+                convs = (
+                    await db.execute(
+                        select(Conversation)
+                        .where(Conversation.last_activity_at >= cutoff)
+                        .order_by(desc(Conversation.last_activity_at))
+                        .limit(50)
+                    )
+                ).scalars().all()
+                for c in convs:
+                    if (c.device_id, c.id) in seen_keys:
+                        continue
+                    db_msgs = (
+                        await db.execute(
+                            select(ConversationMessage)
+                            .where(ConversationMessage.conversation_id == c.id)
+                            .order_by(desc(ConversationMessage.created_at), desc(ConversationMessage.id))
+                            .limit(self.max_turns * 2)
+                        )
+                    ).scalars().all()
+                    db_msgs = list(reversed(db_msgs))
+                    msgs = [
+                        {
+                            "role": m.role,
+                            "content_en": m.content_en,
+                            "content_native": m.content_native,
+                            "intent": m.intent,
+                            "created_at": m.created_at.isoformat() + "Z",
+                        }
+                        for m in db_msgs
+                    ]
+                    elapsed = (now - c.last_activity_at).total_seconds()
+                    ttl_rem = max(0, int(self.inactivity_ttl - elapsed))
+                    history_en = [{"role": m["role"], "content": m["content_en"]} for m in msgs]
+                    sessions_out.append({
+                        "device_id": c.device_id,
+                        "conversation_id": c.id,
+                        "active_intent": c.active_intent,
+                        "active_entities": dict(c.active_entities or {}),
+                        "turns_used": len(msgs) // 2,
+                        "max_turns": self.max_turns,
+                        "ttl_seconds_remaining": ttl_rem,
+                        "last_activity_at": c.last_activity_at.isoformat() + "Z",
+                        "context_text": self.format_context_injected(history_en),
+                        "messages": msgs,
+                    })
+            except Exception as e:
+                logger.warning(f"[ContextMemory] DB list_active_sessions skipped ({e})")
+
+        sessions_out.sort(key=lambda s: s["ttl_seconds_remaining"], reverse=True)
+        return sessions_out
+
 conversation_memory_service = ConversationMemoryService()

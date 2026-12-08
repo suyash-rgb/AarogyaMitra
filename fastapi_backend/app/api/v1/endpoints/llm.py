@@ -8,6 +8,7 @@ from app.db.session import get_session
 from app.schemas.llm import LLMQueryRequest, LLMQueryResponse
 from app.services.conversation_memory_service import conversation_memory_service
 from app.services.llm_service import get_llm_service
+from app.services.telemetry_service import telemetry_service
 from app.services.translation_service import translation_service
 from app.utils.language import detect_indic_language
 
@@ -34,6 +35,7 @@ async def query_llm(
     start_total_time = time.time()
     raw_prompt = request.prompt.strip()
     effective_device_id = (deviceId or http_request.headers.get("X-Device-ID") or "anonymous-device").strip()
+    trace_id = http_request.headers.get("X-Trace-ID") or telemetry_service.generate_trace_id()
 
     if not raw_prompt:
         raise HTTPException(
@@ -52,7 +54,8 @@ async def query_llm(
             english_prompt = await translation_service.translate(
                 text=raw_prompt,
                 src_lang=detected_lang,
-                tgt_lang="eng_Latn"
+                tgt_lang="eng_Latn",
+                trace_id=trace_id,
             )
         else:
             english_prompt = raw_prompt
@@ -74,6 +77,7 @@ async def query_llm(
         logger.info("Pipeline Step 3 (Qwen 3.5 2B): Executing clinical reasoning in English...")
         llm_service = get_llm_service()
         llm_result = llm_service.generate_response(
+            trace_id=trace_id,
             prompt=english_prompt,
             system_prompt=request.system_prompt,
             target_intent=request.target_intent,
@@ -92,7 +96,8 @@ async def query_llm(
             final_response = await translation_service.translate(
                 text=english_response,
                 src_lang="eng_Latn",
-                tgt_lang=detected_lang
+                tgt_lang=detected_lang,
+                trace_id=trace_id,
             )
         else:
             final_response = english_response

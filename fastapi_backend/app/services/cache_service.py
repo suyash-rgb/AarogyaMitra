@@ -12,6 +12,8 @@ class CacheService:
     def __init__(self):
         # Fallback local memory cache (up to 5,000 items)
         self.memory_cache = TTLCache(maxsize=5000, ttl=86400)
+        self._stats = {}
+        self._stats_lock = __import__('threading').Lock()
         self._valkey_client = None
         self._init_valkey()
 
@@ -53,7 +55,10 @@ class CacheService:
                 logger.info(f"Cache HIT (In-Memory) [{namespace}] key: {key[:30]}...")
 
         if raw_val is None:
+            self._record_stat(namespace, hit=False)
             return None
+
+        self._record_stat(namespace, hit=True)
 
         if isinstance(raw_val, str):
             try:
@@ -104,5 +109,41 @@ class CacheService:
         key = self._generate_key("tts", lang_tag, text, slow)
         effective_ttl = ttl or settings.VALKEY_TTS_TTL_SECONDS
         self.set("tts", key, audio_b64, ttl=effective_ttl)
+
+    def _record_stat(self, namespace: str, hit: bool) -> None:
+        with self._stats_lock:
+            bucket = self._stats.setdefault(namespace, {"hits": 0, "misses": 0})
+            if hit:
+                bucket["hits"] += 1
+            else:
+                bucket["misses"] += 1
+
+    def get_stats(self) -> dict:
+        with self._stats_lock:
+            ns_stats = {}
+            total_hits = 0
+            total_misses = 0
+            for ns in ("trans", "intent", "rag", "geo", "tts", *self._stats.keys()):
+                if ns in ns_stats:
+                    continue
+                b = self._stats.get(ns, {"hits": 0, "misses": 0})
+                hits = b["hits"]
+                misses = b["misses"]
+                total = hits + misses
+                total_hits += hits
+                total_misses += misses
+                ns_stats[ns] = {
+                    "hits": hits,
+                    "misses": misses,
+                    "hit_rate": round((hits / total) * 100, 1) if total > 0 else 0.0,
+                }
+            grand_total = total_hits + total_misses
+            return {
+                "backend": "valkey" if self._valkey_client is not None else "in_memory_ttl",
+                "overall_hit_rate": round((total_hits / grand_total) * 100, 1) if grand_total > 0 else 0.0,
+                "total_hits": total_hits,
+                "total_misses": total_misses,
+                "namespaces": ns_stats,
+            }
 
 cache_service = CacheService()

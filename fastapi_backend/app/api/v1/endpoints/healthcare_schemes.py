@@ -1,5 +1,5 @@
 from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import get_session
@@ -48,6 +48,7 @@ async def get_scheme_detail(id_or_slug: str, db: AsyncSession = Depends(get_sess
 @router.post("/rag/search", response_model=RAGSearchResponse)
 async def rag_hybrid_search(
     req: RAGSearchRequest,
+    http_request: Request,
     db: AsyncSession = Depends(get_session),
     deviceId: str = Query(..., description="Device ID"),
 ):
@@ -59,4 +60,5 @@ async def rag_hybrid_search(
         top_k=req.top_k,
         device_id=deviceId,
         conversation_id=req.conversation_id,
+        trace_id=http_request.headers.get("X-Trace-ID"),
     )
