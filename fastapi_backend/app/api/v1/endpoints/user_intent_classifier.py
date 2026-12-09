@@ -13,6 +13,8 @@ from app.services.telemetry_service import telemetry_service
 from app.services.conversation_memory_service import conversation_memory_service
 from app.services.healthcare_schemes_service import HealthCareSchemesService
 from app.services.govt_healthcare_facility_service import GovtHealthcareFacilityService
+from app.services.jan_aushadhi_kendra_service import jan_aushadhi_kendra_service
+from app.services.facility_subrouter_service import facility_subrouter_service
 from app.services.translation_service import translation_service as shared_translation_service
 from app.utils.language import detect_indic_language, INDIC_LANGUAGE_TAGS
 
@@ -152,25 +154,50 @@ async def classify_and_route_user_intent(
         elif intent in [IntentEnum.FACILITY_LOCATOR, IntentEnum.FACILITY_DISCOVERY]:
             state_val = extracted_slots.state or (user_context.state if user_context else None)
             pin_val = extracted_slots.pincode or (user_context.pincode if user_context else None)
-            
-            q_parts = [classification_text]
-            if extracted_slots.specialty:
-                q_parts.append(extracted_slots.specialty)
-            combined_query = " ".join(q_parts)
-
-            facility_res = await facility_service.search_facilities(
-                session=db,
-                query_str=combined_query,
-                state_name=state_val,
-                pincode=pin_val,
-                limit=5
+            sub_intent, sub_conf = facility_subrouter_service.classify_sub_intent(
+                classification_text, trace_id=trace_id
             )
-            response_data = {
-                "message": "Found nearby healthcare facilities.",
-                "facilities": getattr(facility_res, "items", []) if not isinstance(facility_res, dict) else facility_res.get("items", []),
-                "total": getattr(facility_res, "total", 0) if not isinstance(facility_res, dict) else facility_res.get("total", 0),
-                "routing_target": "H2_POSTGRES_SPATIAL_FACILITY_DB"
-            }
+
+            if sub_intent == "JAN_AUSHADHI_KENDRA":
+                kendra_res = await jan_aushadhi_kendra_service.search_kendras(
+                    session=db,
+                    state_name=state_val,
+                    pincode=pin_val,
+                    page=1,
+                    limit=5,
+                )
+                # If no state/pincode matched or yielded 0, fall back to top Kendras so response is helpful
+                if kendra_res.total_count == 0 and (state_val or pin_val):
+                    kendra_res = await jan_aushadhi_kendra_service.search_kendras(session=db, page=1, limit=5)
+                response_data = {
+                    "message": "Found nearby Jan Aushadhi Kendras for affordable generic medicines.",
+                    "sub_intent": "JAN_AUSHADHI_KENDRA",
+                    "sub_confidence": sub_conf,
+                    "kendras": [k.model_dump() for k in kendra_res.kendras],
+                    "total": kendra_res.total_count,
+                    "routing_target": "H2_POSTGRES_JAN_AUSHADHI_DB",
+                }
+            else:
+                q_parts = [classification_text]
+                if extracted_slots.specialty:
+                    q_parts.append(extracted_slots.specialty)
+                combined_query = " ".join(q_parts)
+
+                facility_res = await facility_service.search_facilities(
+                    session=db,
+                    query_str=combined_query,
+                    state_name=state_val,
+                    pincode=pin_val,
+                    limit=5,
+                )
+                response_data = {
+                    "message": "Found nearby healthcare facilities.",
+                    "sub_intent": "GOVT_HOSPITALS",
+                    "sub_confidence": sub_conf,
+                    "facilities": getattr(facility_res, "items", []) if not isinstance(facility_res, dict) else facility_res.get("items", []),
+                    "total": getattr(facility_res, "total", 0) if not isinstance(facility_res, dict) else facility_res.get("total", 0),
+                    "routing_target": "H2_POSTGRES_SPATIAL_FACILITY_DB",
+                }
 
         elif intent in [IntentEnum.MEDICINE_GENERIC_SEARCH]:
             response_data = {
