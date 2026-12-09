@@ -1,4 +1,4 @@
-"""Extract and inspect FACILITY_LOCATOR sub-classes (JAN_AUSHADHI_KENDRA vs GOVT_FACILITY)
+"""Extract and inspect FACILITY_LOCATOR sub-classes (JAN_AUSHADHI_KENDRA vs GOVT_HOSPITALS)
 from the Laya SFT dataset without creating a new dataset file unless --write is passed.
 """
 
@@ -43,7 +43,7 @@ def extract_pairs(src_path: Path = SRC_CSV):
             if any(kw in text.lower() for kw in KENDRA_KEYWORDS):
                 kendra_rows.append({"text": text, "sub_label": "JAN_AUSHADHI_KENDRA"})
             else:
-                facility_rows.append({"text": text, "sub_label": "GOVT_FACILITY"})
+                facility_rows.append({"text": text, "sub_label": "GOVT_HOSPITALS"})
 
     return kendra_rows, facility_rows
 
@@ -59,7 +59,7 @@ def main():
     print(f"Source: {SRC_CSV.name}")
     print(f"Total FACILITY_LOCATOR rows : {total}")
     print(f"  JAN_AUSHADHI_KENDRA       : {len(kendra_rows)}")
-    print(f"  GOVT_FACILITY             : {len(facility_rows)}")
+    print(f"  GOVT_HOSPITALS            : {len(facility_rows)}")
 
     if args.write:
         args.output.parent.mkdir(parents=True, exist_ok=True)
