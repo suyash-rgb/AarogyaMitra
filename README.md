@@ -38,9 +38,8 @@
 6. [Production Telemetry & Real Latency Benchmarks](#-production-telemetry--real-latency-benchmarks)
 7. [Clinical Safety Boundaries & Public Health Vision](#-clinical-safety-boundaries--public-health-vision)
 8. [22 Indic Languages Support (Visual Showcase)](#-22-indic-languages-support)
-9. [Repository Branching Strategy](#-repository-branching-strategy)
-10. [Getting Started & Developer Guide](#-getting-started--developer-guide)
-11. [License, Citations & Acknowledgments](#-license-citations--acknowledgments)
+9. [Getting Started & Developer Guide](#-getting-started--developer-guide)
+10. [License, Citations & Acknowledgments](#-license-citations--acknowledgments)
 
 </details>
 
@@ -297,16 +296,6 @@ End-to-end performance recorded across production test runs in `fastapi_backend/
 </table>
 
 </div>
-
----
-
-## 🌿 Repository Branching Strategy
-
-To keep development environments clean, this repository is split across three isolated branches based on application layers:
-
-1. **`main` (FastAPI Backend)**: Python FastAPI backend, AI routing, ModernBERT ONNX engine, Vision Service, and database integration.
-2. **`whatsapp-app-simulation` (Mobile Frontend)**: React Native (Expo) mobile application acting as the primary simulated WhatsApp interface for rural patients.
-3. **`whatsapp-simulation` (Web Frontend)**: React (Vite) web application for browser-based simulation testing.
 
 ---
 
