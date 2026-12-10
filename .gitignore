@@ -166,3 +166,9 @@ fastapi_backend/datasets/rag vector-db/*.md
 
 *.jsonl
 /issue39_romanized_lid_notes.md
+
+# Local onboarding PDF & presentation/document drafts
+docs/AarogyaMitra_QA_and_Collaborator_Guide.pdf
+*.ppt
+*.pptx
+*.docx
