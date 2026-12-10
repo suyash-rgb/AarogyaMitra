@@ -189,6 +189,8 @@ ID_TO_INTENT_MAP = {
 }
 ```
 
+> **Sub-Routing under `FACILITY_LOCATOR`:** Incoming `FACILITY_LOCATOR` queries are further classified into `GOVT_HOSPITALS` vs. `JAN_AUSHADHI_KENDRA` using a lightweight `FastEmbed (bge-small-en-v1.5) + LogisticRegression` head (`~3.8 KB`, reusing the RAG embedder). See [facility_subrouter_eval.md](facility_subrouter_eval.md) for the 5-fold CV results, unseen test suite, and the head-to-head benchmark against fine-tuned `ModernBERT-base`.
+
 ### Synthetic Clinical Data Engineering
 To ensure total data privacy without exposing Protected Health Information (PHI), we engineered `generate_laya_dataset.py`, generating **1,200 perfectly stratified, balanced clinical seed samples** across all 6 intents using:
 * **Grounded Geographic & Facility Slots:** Combinatorial pairings of Tier-2/3 districts (Wardha, Vidisha, Shivpuri, Gwalior) $\times$ facility types $\times$ PIN codes (`440001`–`800001`).
