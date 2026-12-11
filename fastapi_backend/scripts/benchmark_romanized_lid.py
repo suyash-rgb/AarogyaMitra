@@ -68,7 +68,13 @@ def load_hf_fasttext(repo_id: str, filename: str):
 
 
 def normalize_label(raw_label: str) -> str:
-    return raw_label.replace("__label__", "")
+    lbl = raw_label.replace("__label__", "")
+    # Map IndicLID-FTR labels if needed (e.g., hin_roman -> hin_Latn, en -> eng_Latn)
+    if lbl in ("en", "eng", "English"):
+        return "eng_Latn"
+    if lbl.endswith("_roman"):
+        return lbl.replace("_roman", "_Latn")
+    return lbl
 
 
 def eval_model(name: str, model) -> dict:
@@ -104,29 +110,32 @@ def main():
     print("Downloading / loading models from Hugging Face...")
     glot_model, glot_mb, glot_load_ms = load_hf_fasttext("cis-lmu/glotlid", "model_v4_small.bin")
     lite_model, lite_mb, lite_load_ms = load_hf_fasttext("olaverse/lid-lite-608", "model.ftz")
+    indiclid_model, indiclid_mb, indiclid_load_ms = load_hf_fasttext("ai4bharat/IndicLID-FTR", "model_baseline_roman.bin")
 
     print(f"\nModel Sizes & Load Times:")
-    print(f"  - cis-lmu/glotlid (model_v4_small.bin): {glot_mb:.1f} MB | load={glot_load_ms:.0f} ms")
-    print(f"  - olaverse/lid-lite-608 (model.ftz):    {lite_mb:.1f} MB | load={lite_load_ms:.0f} ms")
+    print(f"  - cis-lmu/glotlid (model_v4_small.bin):       {glot_mb:.1f} MB | load={glot_load_ms:.0f} ms")
+    print(f"  - olaverse/lid-lite-608 (model.ftz):          {lite_mb:.1f} MB | load={lite_load_ms:.0f} ms")
+    print(f"  - ai4bharat/IndicLID-FTR (roman.bin):         {indiclid_mb:.1f} MB | load={indiclid_load_ms:.0f} ms")
 
     r_glot = eval_model("GlotLID-v4-small", glot_model)
     r_lite = eval_model("lid-lite-608", lite_model)
+    r_indiclid = eval_model("IndicLID-FTR", indiclid_model)
 
-    for res in (r_glot, r_lite):
+    for res in (r_glot, r_lite, r_indiclid):
         print(f"\n=== {res['name']}: {res['correct']}/{res['total']} ({100*res['correct']/res['total']:.1f}%) | avg {res['avg_ms']:.3f} ms/query ===")
         for cat, (c, tot) in res["by_cat"].items():
             print(f"  {cat:<25}: {c}/{tot}")
 
-    print("\n=== Detailed Mismatches & Comparison ===")
-    for g_row, l_row in zip(r_glot["rows"], r_lite["rows"]):
+    print("\n=== Detailed Comparison ===")
+    for g_row, l_row, i_row in zip(r_glot["rows"], r_lite["rows"], r_indiclid["rows"]):
         cat, g_ok, exp, g_l1, g_p1, g_l2, g_p2, q = g_row
         _, l_ok, _, l_l1, l_p1, l_l2, l_p2, _ = l_row
-        g_mark = "PASS" if g_ok else "FAIL"
-        l_mark = "PASS" if l_ok else "FAIL"
+        _, i_ok, _, i_l1, i_p1, i_l2, i_p2, _ = i_row
         print(f"[{cat}] {q}")
-        print(f"   Expected: {exp}")
-        print(f"   GlotLID : {g_mark} -> {g_l1} ({g_p1:.3f}) | 2nd: {g_l2} ({g_p2:.3f})")
-        print(f"   lid-lite: {l_mark} -> {l_l1} ({l_p1:.3f}) | 2nd: {l_l2} ({l_p2:.3f})")
+        print(f"   Expected    : {exp}")
+        print(f"   GlotLID     : {'PASS' if g_ok else 'FAIL'} -> {g_l1} ({g_p1:.3f}) | 2nd: {g_l2} ({g_p2:.3f})")
+        print(f"   lid-lite    : {'PASS' if l_ok else 'FAIL'} -> {l_l1} ({l_p1:.3f}) | 2nd: {l_l2} ({l_p2:.3f})")
+        print(f"   IndicLID-FTR: {'PASS' if i_ok else 'FAIL'} -> {i_l1} ({i_p1:.3f}) | 2nd: {i_l2} ({i_p2:.3f})")
 
 
 if __name__ == "__main__":
