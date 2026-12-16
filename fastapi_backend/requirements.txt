@@ -34,3 +34,4 @@ cachetools
 
 piper-tts
 onnxruntime
+pyotp>=2.9.0

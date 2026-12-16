@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.v1.endpoints.admin_auth import require_admin_session
 from app.db.session import get_session
 from app.services.conversation_memory_service import conversation_memory_service
 
@@ -60,7 +61,7 @@ async def get_context_preview(
     return PlainTextResponse(content=formatted_text)
 
 
-@router.post("/reset")
+@router.post("/reset", dependencies=[Depends(require_admin_session)])
 async def reset_conversation_context(
     request: Request,
     deviceId: Optional[str] = Query(None, description="Device ID"),
