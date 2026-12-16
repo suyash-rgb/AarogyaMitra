@@ -32,6 +32,15 @@ class Settings(BaseSettings):
     CONTEXT_MAX_TURNS: int
     CONTEXT_INACTIVITY_TTL_SECONDS: int
     CONTEXT_MAX_CHARS: int
+ 
+    # Admin Authentication (Password + TOTP 2FA + HttpOnly Sessions)
+    ADMIN_PASSWORD_HASH: Optional[str] = None
+    ADMIN_TOTP_SECRET: Optional[str] = None
+    ADMIN_SESSION_TTL_SECONDS: int = 900
+    ADMIN_COOKIE_SECURE: bool = False
+    ADMIN_BIND_CLIENT_CONTEXT: bool = True
+    ADMIN_MAX_FAILED_ATTEMPTS: int = 5
+    ADMIN_LOCKOUT_SECONDS: int = 900
 
     @property
     def resolved_ola_maps_api_key(self) -> str:

@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.v1.endpoints.admin_auth import require_admin_session
 from app.core.config import settings
 from app.core.prompts import SYSTEM_PROMPTS
 from app.db.models.health_scheme import HealthScheme
@@ -18,7 +19,11 @@ from app.services.laya_service import laya_service
 from app.services.telemetry_service import telemetry_service
 from app.services.translation_service import translation_service
 
-router = APIRouter(prefix="/observability", tags=["Observability & Admin"])
+router = APIRouter(
+    prefix="/observability",
+    tags=["Observability & Admin"],
+    dependencies=[Depends(require_admin_session)],
+)
 
 
 def _get_process_ram_mb() -> Optional[float]:
