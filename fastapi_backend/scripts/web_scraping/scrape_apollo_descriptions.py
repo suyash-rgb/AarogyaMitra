@@ -265,8 +265,8 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--limit", type=int, default=25, help="Max (salt, dosage_form) groups to scrape (0 = all)")
     parser.add_argument("--apply", action="store_true", help="Write cached results into unified_medicine_master & unified_salts_kb")
-    parser.add_argument("--min-delay", type=float, default=3.0, help="Min polite delay between requests (seconds)")
-    parser.add_argument("--max-delay", type=float, default=6.0, help="Max polite delay between requests (seconds)")
+    parser.add_argument("--min-delay", type=float, default=1.0, help="Min polite delay between requests (seconds)")
+    parser.add_argument("--max-delay", type=float, default=5.0, help="Max polite delay between requests (seconds)")
     args = parser.parse_args()
 
     cache_1mg = load_cache(CACHE_1MG_JSONL)
