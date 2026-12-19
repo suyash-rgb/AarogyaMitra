@@ -39,6 +39,7 @@ KB_CSV = DATA_DIR / "unified_salts_kb.csv"
 KB_JSONL = DATA_DIR / "unified_salts_kb.jsonl"
 KB_XLSX = DATA_DIR / "unified_salts_kb.xlsx"
 CACHE_JSONL = DATA_DIR / "1mg_scraped_cache.jsonl"
+APOLLO_CACHE_JSONL = DATA_DIR / "apollo_scraped_cache.jsonl"
 SKIPPED_JSONL = DATA_DIR / "1mg_skipped.jsonl"
 
 
@@ -50,10 +51,10 @@ def cache_key(sk: str, dfm: str) -> str:
     return f"{sk}||{dfm}"
 
 
-def load_cache() -> Dict[str, Dict]:
+def load_cache(path: Path = CACHE_JSONL) -> Dict[str, Dict]:
     cache: Dict[str, Dict] = {}
-    if CACHE_JSONL.exists():
-        with CACHE_JSONL.open("r", encoding="utf-8") as f:
+    if path.exists():
+        with path.open("r", encoding="utf-8") as f:
             for line in f:
                 if not line.strip():
                     continue
@@ -249,13 +250,18 @@ def main() -> None:
     parser.add_argument("--max-delay", type=float, default=5.0, help="Max polite delay between scrapes (seconds)")
     args = parser.parse_args()
 
-    cache = load_cache()
+    cache_1mg = load_cache(CACHE_JSONL)
+    cache_apollo = load_cache(APOLLO_CACHE_JSONL)
+    combined_cache = {**cache_apollo, **cache_1mg}
     skipped = load_skipped()
-    targets = build_targets(args.limit, cache, skipped)
-    logger.info(f"Cached: {len(cache):,} | Skipped: {len(skipped):,} | Targets this run: {len(targets)}")
+    targets = build_targets(args.limit, combined_cache, skipped)
+    logger.info(
+        f"1mg cached: {len(cache_1mg):,} | Apollo cached: {len(cache_apollo):,} | "
+        f"Skipped: {len(skipped):,} | Targets this run: {len(targets)}"
+    )
     if len(targets) == 0:
         if args.apply:
-            um, uk = apply_cache_to_master_and_kb(cache)
+            um, uk = apply_cache_to_master_and_kb(combined_cache)
             logger.info(f"Applied cache -> master rows updated: {um:,}, KB salts updated: {uk:,}")
         return
 
@@ -267,8 +273,8 @@ def main() -> None:
             user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
             viewport={"width": 1280, "height": 800},
         )
-        # Block heavy static assets for faster loads and lower CDN footprint
-        context.route("**/*.{png,jpg,jpeg,gif,webp,svg,woff,woff2,ttf,css,mp4}", lambda route: route.abort())
+        # Block only heavy media assets (blocking CSS/fonts breaks 1mg search SPA rendering)
+        context.route("**/*.{png,jpg,jpeg,gif,webp,mp4}", lambda route: route.abort())
         page = context.new_page()
 
         for i, (_, row) in enumerate(targets.iterrows(), 1):
@@ -285,14 +291,22 @@ def main() -> None:
                 # Search ONLY by exact brand name (no salt fallback / no sponsored improvising)
                 search_url = f"https://www.1mg.com/search/all?name={quote_plus(brand)}"
                 page.goto(search_url, wait_until="domcontentloaded", timeout=25000)
-                page.wait_for_timeout(1200)
+                try:
+                    page.wait_for_selector('a[href*="/drugs/"]', timeout=6000)
+                except PlaywrightTimeoutError:
+                    pass
+                brand_text_prefix = brand_slug_prefix.replace("-", " ")
                 target_url = page.evaluate(
-                    """(tok) => {
+                    """([tok, txtTok]) => {
                         const links = Array.from(document.querySelectorAll('a[href*="/drugs/"]'));
-                        const exact = links.find(a => a.innerText.toLowerCase().includes(tok) || a.href.toLowerCase().includes(tok));
+                        const exact = links.find(a => {
+                            const t = a.innerText.toLowerCase();
+                            const h = a.href.toLowerCase();
+                            return h.includes(tok) || t.includes(tok) || t.includes(txtTok);
+                        });
                         return exact ? exact.href : null;
                     }""",
-                    brand_slug_prefix,
+                    [brand_slug_prefix, brand_text_prefix],
                 )
 
                 if not target_url:
@@ -340,7 +354,8 @@ def main() -> None:
                     "side_effects": se_text,
                 }
                 append_jsonl(CACHE_JSONL, rec)
-                cache[ck] = rec
+                cache_1mg[ck] = rec
+                combined_cache[ck] = rec
                 logger.info(f"[{i}/{len(targets)}] VERIFIED '{brand}' ({sk} | {dfm}, {row['group_count']} brands) -> desc={len(full_desc)} chars")
                 time.sleep(random.uniform(args.min_delay, args.max_delay))
             except PlaywrightTimeoutError:
@@ -355,7 +370,7 @@ def main() -> None:
         browser.close()
 
     if args.apply:
-        um, uk = apply_cache_to_master_and_kb(cache)
+        um, uk = apply_cache_to_master_and_kb(combined_cache)
         logger.info(f"Applied cache -> master rows updated: {um:,}, KB salts updated: {uk:,}")
 
 
