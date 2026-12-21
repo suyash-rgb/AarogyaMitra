@@ -16,10 +16,12 @@ Usage:
 """
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 import logging
 import random
 import re
+import threading
 import time
 from pathlib import Path
 from typing import Dict, Optional, Set
@@ -248,6 +250,7 @@ def main() -> None:
     parser.add_argument("--apply", action="store_true", help="Write scraped results into unified_medicine_master & unified_salts_kb")
     parser.add_argument("--min-delay", type=float, default=3.0, help="Min polite delay between scrapes (seconds)")
     parser.add_argument("--max-delay", type=float, default=5.0, help="Max polite delay between scrapes (seconds)")
+    parser.add_argument("--workers", type=int, default=3, help="Number of concurrent Playwright browser workers")
     args = parser.parse_args()
 
     cache_1mg = load_cache(CACHE_JSONL)
@@ -265,109 +268,128 @@ def main() -> None:
             logger.info(f"Applied cache -> master rows updated: {um:,}, KB salts updated: {uk:,}")
         return
 
-    consecutive_timeouts = 0
+    write_lock = threading.Lock()
+    stop_event = threading.Event()
+    total_targets = len(targets)
+    rows_list = [(i, row) for i, (_, row) in enumerate(targets.iterrows(), 1)]
+    num_workers = max(1, min(args.workers, total_targets))
+    shards = [rows_list[w::num_workers] for w in range(num_workers)]
 
-    with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
-        context = browser.new_context(
-            user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-            viewport={"width": 1280, "height": 800},
-        )
-        # Block only heavy media assets (blocking CSS/fonts breaks 1mg search SPA rendering)
-        context.route("**/*.{png,jpg,jpeg,gif,webp,mp4}", lambda route: route.abort())
-        page = context.new_page()
+    def _run_worker(worker_id: int, shard: list) -> None:
+        consecutive_timeouts = 0
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            context = browser.new_context(
+                user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+                viewport={"width": 1280, "height": 800},
+            )
+            # Block only heavy media assets (blocking CSS/fonts breaks 1mg search SPA rendering)
+            context.route("**/*.{png,jpg,jpeg,gif,webp,mp4}", lambda route: route.abort())
+            page = context.new_page()
 
-        for i, (_, row) in enumerate(targets.iterrows(), 1):
-            sk = row["canonical_salt_key"]
-            dfm = row["dosage_form"]
-            brand = row["rep_brand"]
-            ck = row["ck"]
-            try:
-                brand_slug_prefix = "-".join(slugify_1mg(brand).split("-")[:2])
-                if len(brand_slug_prefix) < 3:
-                    append_jsonl(SKIPPED_JSONL, {"ck": ck, "rep_brand": brand, "reason": "short_brand_prefix"})
-                    continue
-
-                # Search ONLY by exact brand name (no salt fallback / no sponsored improvising)
-                search_url = f"https://www.1mg.com/search/all?name={quote_plus(brand)}"
-                page.goto(search_url, wait_until="domcontentloaded", timeout=25000)
+            for i, row in shard:
+                if stop_event.is_set():
+                    break
+                sk = row["canonical_salt_key"]
+                dfm = row["dosage_form"]
+                brand = row["rep_brand"]
+                ck = row["ck"]
                 try:
-                    page.wait_for_selector('a[href*="/drugs/"]', timeout=6000)
-                except PlaywrightTimeoutError:
-                    pass
-                brand_text_prefix = brand_slug_prefix.replace("-", " ")
-                target_url = page.evaluate(
-                    """([tok, txtTok]) => {
-                        const links = Array.from(document.querySelectorAll('a[href*="/drugs/"]'));
-                        const exact = links.find(a => {
-                            const t = a.innerText.toLowerCase();
-                            const h = a.href.toLowerCase();
-                            return h.includes(tok) || t.includes(tok) || t.includes(txtTok);
-                        });
-                        return exact ? exact.href : null;
-                    }""",
-                    [brand_slug_prefix, brand_text_prefix],
-                )
+                    brand_slug_prefix = "-".join(slugify_1mg(brand).split("-")[:2])
+                    if len(brand_slug_prefix) < 3:
+                        with write_lock:
+                            append_jsonl(SKIPPED_JSONL, {"ck": ck, "rep_brand": brand, "reason": "short_brand_prefix"})
+                        continue
 
-                if not target_url:
-                    logger.warning(f"[{i}/{len(targets)}] Brand not found on 1mg: '{brand}' ({sk} | {dfm}); marking skipped.")
-                    append_jsonl(SKIPPED_JSONL, {"ck": ck, "rep_brand": brand, "reason": "brand_not_found"})
+                    # Search ONLY by exact brand name (no salt fallback / no sponsored improvising)
+                    search_url = f"https://www.1mg.com/search/all?name={quote_plus(brand)}"
+                    page.goto(search_url, wait_until="domcontentloaded", timeout=25000)
+                    try:
+                        page.wait_for_selector('a[href*="/drugs/"]', timeout=6000)
+                    except PlaywrightTimeoutError:
+                        pass
+                    brand_text_prefix = brand_slug_prefix.replace("-", " ")
+                    target_url = page.evaluate(
+                        """([tok, txtTok]) => {
+                            const links = Array.from(document.querySelectorAll('a[href*="/drugs/"]'));
+                            const exact = links.find(a => {
+                                const t = a.innerText.toLowerCase();
+                                const h = a.href.toLowerCase();
+                                return h.includes(tok) || t.includes(tok) || t.includes(txtTok);
+                            });
+                            return exact ? exact.href : null;
+                        }""",
+                        [brand_slug_prefix, brand_text_prefix],
+                    )
+
+                    if not target_url:
+                        logger.warning(f"[W{worker_id} {i}/{total_targets}] Brand not found on 1mg: '{brand}' ({sk} | {dfm}); marking skipped.")
+                        with write_lock:
+                            append_jsonl(SKIPPED_JSONL, {"ck": ck, "rep_brand": brand, "reason": "brand_not_found"})
+                        consecutive_timeouts = 0
+                        time.sleep(random.uniform(args.min_delay, args.max_delay))
+                        continue
+
+                    page.goto(target_url, wait_until="domcontentloaded", timeout=25000)
+                    page.wait_for_timeout(1200)
                     consecutive_timeouts = 0
+                    sec = extract_1mg_sections(page)
+                    if not sec:
+                        continue
+                    if sec.get("blocked"):
+                        logger.error(f"[W{worker_id}] Anti-bot / CAPTCHA detected at {target_url}; stopping all workers.")
+                        stop_event.set()
+                        break
+
+                    comp_str = sec.get("composition") or ""
+                    if not comp_str:
+                        m_comp = re.search(r"(?:Composition|SALT COMPOSITION)\s*:?\s*\n([^\n]+)", sec.get("body_head", ""), re.I)
+                        comp_str = m_comp.group(1).strip() if m_comp else ""
+                    if not composition_matches_salt(comp_str, sk):
+                        logger.warning(f"[W{worker_id} {i}/{total_targets}] Salt mismatch on {target_url} for '{sk}' (h1='{sec.get('h1')}'); marking skipped.")
+                        with write_lock:
+                            append_jsonl(SKIPPED_JSONL, {"ck": ck, "rep_brand": brand, "url": target_url, "reason": "salt_mismatch"})
+                        time.sleep(random.uniform(args.min_delay, args.max_delay))
+                        continue
+
+                    desc_parts = [
+                        clean_section(sec.get("overview", "")),
+                        clean_section(sec.get("uses", "")),
+                        clean_section(sec.get("how_to_use", "")),
+                        clean_section(sec.get("safety", "")),
+                    ]
+                    full_desc = " ".join(p for p in desc_parts if p).strip()
+                    se_text = clean_section(sec.get("side_effects", ""))
+
+                    rec = {
+                        "canonical_salt_key": sk,
+                        "dosage_form": dfm,
+                        "rep_brand": brand,
+                        "url": target_url,
+                        "medicine_desc": full_desc,
+                        "side_effects": se_text,
+                    }
+                    with write_lock:
+                        append_jsonl(CACHE_JSONL, rec)
+                        cache_1mg[ck] = rec
+                        combined_cache[ck] = rec
+                    logger.info(f"[W{worker_id} {i}/{total_targets}] VERIFIED '{brand}' ({sk} | {dfm}, {row['group_count']} brands) -> desc={len(full_desc)} chars")
                     time.sleep(random.uniform(args.min_delay, args.max_delay))
-                    continue
+                except PlaywrightTimeoutError:
+                    consecutive_timeouts += 1
+                    logger.warning(f"[W{worker_id} {i}/{total_targets}] Timeout scraping '{brand}' ({consecutive_timeouts}/5 consecutive)")
+                    if consecutive_timeouts >= 5:
+                        logger.error(f"[W{worker_id}] Stopping worker after 5 consecutive timeouts.")
+                        break
+                except Exception as e:
+                    logger.warning(f"[W{worker_id} {i}/{total_targets}] Error scraping '{brand}': {e}")
 
-                page.goto(target_url, wait_until="domcontentloaded", timeout=25000)
-                page.wait_for_timeout(1200)
-                consecutive_timeouts = 0
-                sec = extract_1mg_sections(page)
-                if not sec:
-                    continue
-                if sec.get("blocked"):
-                    logger.error(f"Anti-bot / CAPTCHA detected at {target_url}; stopping immediately.")
-                    break
+            browser.close()
 
-                comp_str = sec.get("composition") or ""
-                if not comp_str:
-                    m_comp = re.search(r"(?:Composition|SALT COMPOSITION)\s*:?\s*\n([^\n]+)", sec.get("body_head", ""), re.I)
-                    comp_str = m_comp.group(1).strip() if m_comp else ""
-                if not composition_matches_salt(comp_str, sk):
-                    logger.warning(f"[{i}/{len(targets)}] Salt mismatch on {target_url} for '{sk}' (h1='{sec.get('h1')}'); marking skipped.")
-                    append_jsonl(SKIPPED_JSONL, {"ck": ck, "rep_brand": brand, "url": target_url, "reason": "salt_mismatch"})
-                    time.sleep(random.uniform(args.min_delay, args.max_delay))
-                    continue
-
-                desc_parts = [
-                    clean_section(sec.get("overview", "")),
-                    clean_section(sec.get("uses", "")),
-                    clean_section(sec.get("how_to_use", "")),
-                    clean_section(sec.get("safety", "")),
-                ]
-                full_desc = " ".join(p for p in desc_parts if p).strip()
-                se_text = clean_section(sec.get("side_effects", ""))
-
-                rec = {
-                    "canonical_salt_key": sk,
-                    "dosage_form": dfm,
-                    "rep_brand": brand,
-                    "url": target_url,
-                    "medicine_desc": full_desc,
-                    "side_effects": se_text,
-                }
-                append_jsonl(CACHE_JSONL, rec)
-                cache_1mg[ck] = rec
-                combined_cache[ck] = rec
-                logger.info(f"[{i}/{len(targets)}] VERIFIED '{brand}' ({sk} | {dfm}, {row['group_count']} brands) -> desc={len(full_desc)} chars")
-                time.sleep(random.uniform(args.min_delay, args.max_delay))
-            except PlaywrightTimeoutError:
-                consecutive_timeouts += 1
-                logger.warning(f"[{i}/{len(targets)}] Timeout scraping '{brand}' ({consecutive_timeouts}/5 consecutive)")
-                if consecutive_timeouts >= 5:
-                    logger.error("Stopping cleanly after 5 consecutive timeouts (rate-limit or network stall).")
-                    break
-            except Exception as e:
-                logger.warning(f"[{i}/{len(targets)}] Error scraping '{brand}': {e}")
-
-        browser.close()
+    with ThreadPoolExecutor(max_workers=num_workers) as pool:
+        futures = [pool.submit(_run_worker, wid + 1, shard) for wid, shard in enumerate(shards)]
+        for fut in futures:
+            fut.result()
 
     if args.apply:
         um, uk = apply_cache_to_master_and_kb(combined_cache)
