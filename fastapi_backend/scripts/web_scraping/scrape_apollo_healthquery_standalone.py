@@ -209,7 +209,7 @@ def export_csv(qna_jsonl: Path, qna_csv: Path) -> int:
     if not deduped:
         return 0
     with qna_csv.open("w", encoding="utf-8", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=CSV_FIELDS, extrasaction="ignore")
+        writer = csv.DictWriter(f, fieldnames=CSV_FIELDS, extrasaction="ignore", quoting=csv.QUOTE_ALL)
         writer.writeheader()
         writer.writerows(deduped.values())
     return len(deduped)
