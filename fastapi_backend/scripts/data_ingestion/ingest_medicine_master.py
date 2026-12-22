@@ -19,8 +19,8 @@ load_dotenv(BACKEND_DIR / ".env")
 from app.db.models.medicine_master import MedicineMaster  # noqa: E402
 from app.db.session import AsyncSessionLocal, engine  # noqa: E402
 
-CSV_PATH = BACKEND_DIR / "datasets" / "new_medicine_pipeline" / "unified_medicine_master.csv"
-BATCH_SIZE = 2000
+CSV_PATH = BACKEND_DIR / "datasets" / "new_medicine_pipeline" / "unified_medicine_master_clean.csv"
+BATCH_SIZE = 500  # 500 * 31 cols = 15,500 args (well under asyncpg's 32,767 limit)
 
 
 def _clean_str(val: Optional[str]) -> Optional[str]:

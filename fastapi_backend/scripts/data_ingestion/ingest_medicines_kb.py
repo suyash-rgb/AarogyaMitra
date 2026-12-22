@@ -12,7 +12,7 @@ from qdrant_client.http import models
 BACKEND_DIR = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(BACKEND_DIR))
 
-JSONL_PATH = BACKEND_DIR / "datasets" / "new_medicine_pipeline" / "unified_salts_kb.jsonl"
+JSONL_PATH = BACKEND_DIR / "datasets" / "new_medicine_pipeline" / "unified_salts_kb_clean.jsonl"
 QDRANT_STORAGE = BACKEND_DIR / "data" / "qdrant_storage"
 COLLECTION_NAME = "medicines_kb"
 EMBEDDING_MODEL = "BAAI/bge-small-en-v1.5"
@@ -38,14 +38,14 @@ def run_ingestion() -> None:
     QDRANT_STORAGE.mkdir(parents=True, exist_ok=True)
     client = QdrantClient(path=str(QDRANT_STORAGE))
 
-    if not client.collection_exists(COLLECTION_NAME):
-        client.create_collection(
-            collection_name=COLLECTION_NAME,
-            vectors_config=models.VectorParams(size=384, distance=models.Distance.COSINE),
-        )
-        print(f"      Created collection '{COLLECTION_NAME}'.")
-    else:
-        print(f"      Collection '{COLLECTION_NAME}' already exists (upserting).")
+    if client.collection_exists(COLLECTION_NAME):
+        client.delete_collection(COLLECTION_NAME)
+        print(f"      Deleted existing collection '{COLLECTION_NAME}' for clean re-ingestion.")
+    client.create_collection(
+        collection_name=COLLECTION_NAME,
+        vectors_config=models.VectorParams(size=384, distance=models.Distance.COSINE),
+    )
+    print(f"      Created fresh collection '{COLLECTION_NAME}'.")
 
     for field_name, field_schema in PAYLOAD_INDEX_FIELDS:
         try:
@@ -87,8 +87,7 @@ def run_ingestion() -> None:
             )
 
         client.upsert(collection_name=COLLECTION_NAME, points=points)
-        if (start // BATCH_SIZE + 1) % 10 == 0 or (start + len(batch)) == total:
-            print(f"      Upserted {start + len(batch):,}/{total:,} points...")
+        print(f"      Upserted {start + len(batch):,}/{total:,} points...", flush=True)
 
     info = client.get_collection(COLLECTION_NAME)
     print(f"[4/4] Done! '{COLLECTION_NAME}' points count: {info.points_count:,}")
