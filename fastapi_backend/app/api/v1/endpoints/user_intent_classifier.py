@@ -14,6 +14,7 @@ from app.services.conversation_memory_service import conversation_memory_service
 from app.services.healthcare_schemes_service import HealthCareSchemesService
 from app.services.govt_healthcare_facility_service import GovtHealthcareFacilityService
 from app.services.jan_aushadhi_kendra_service import jan_aushadhi_kendra_service
+from app.services.geo_pharma_service import geo_pharma_service
 from app.services.facility_subrouter_service import facility_subrouter_service
 from app.services.translation_service import translation_service as shared_translation_service
 from app.utils.language import detect_indic_language, INDIC_LANGUAGE_TAGS
@@ -200,10 +201,16 @@ async def classify_and_route_user_intent(
                 }
 
         elif intent in [IntentEnum.MEDICINE_GENERIC_SEARCH]:
-            response_data = {
-                "message": "Searching generic medicine index and Jan Aushadhi Kendra availability...",
-                "routing_target": "H4_IN_MEMORY_GENERIC_MEDICINE_INDEX"
-            }
+            state_val = extracted_slots.state or (user_context.state if user_context else None)
+            dist_val = extracted_slots.district or (user_context.district if user_context else None)
+            pin_val = extracted_slots.pincode or (user_context.pincode if user_context else None)
+            response_data = await geo_pharma_service.handle_medicine_generic_search(
+                session=db,
+                query=classification_text,
+                state=state_val,
+                district=dist_val,
+                pincode=pin_val,
+            )
 
         elif intent in [IntentEnum.SYMPTOM_TRIAGE_REMEDY, IntentEnum.GENERAL_MEDICAL_QA]:
             response_data = {

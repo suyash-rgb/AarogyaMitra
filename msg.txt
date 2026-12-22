@@ -1,0 +1,19 @@
+feat: initial H4 Pipeline section
+
+geo_pharma_service.py: Refactored to async SQLAlchemy + Qdrant medicines_kb, supporting all 4 goals in handle_medicine_generic_search:
+Branded → Generic Substitutes & Savings: pg_trgm fuzzy/prefix lookup on medicine_master.brand_name_norm, Jan Aushadhi match, savings_pct, and cheaper sibling alternatives by canonical_salt_key.
+Clinical Usage, Side Effects & Guardrails: Qdrant medicines_kb lookup by canonical_salt_key (with semantic fallback) plus Paracetamol toxicity, Schedule H/H1/X, and NLEM caution alerts.
+Plain-Text Multi-Drug Prescriptions: extract_medicine_candidates splits multi-drug queries (e.g., "Doctor wrote Telma 40 and Glycomet 500") and resolves each drug.
+Nearby Public & Private Stores: Spatial (lat/lon + Haversine) and pincode/state/district lookup across jan_aushadhi_kendras and private_generic_pharmacies (prioritizing pure-play generic chains DavaIndia, Zeelab Pharmacy, Genericart Medicine, Medkart Pharmacy).
+user_intent_classifier.py: Replaced the H4_IN_MEMORY_GENERIC_MEDICINE_INDEX placeholder with geo_pharma_service.handle_medicine_generic_search (routing_target: "H4_POSTGRES_QDRANT_GEO_PHARMA").
+medicines.py & main.py: Added and registered GET /api/v1/medicines/search and GET /api/v1/pharmacies/nearby.
+
+Tests Passed
+
+Ran pytest on test_h4_geo_pharma_e2e.py — 5 passed in 51.17s:
+
+test_extract_medicine_candidates_single_and_multi
+test_e2e_medicines_search_dolo_with_location
+test_e2e_plain_text_prescription_multi_drug
+test_e2e_pharmacies_nearby_spatial_and_pincode
+test_e2e_router_classify_medicine_generic_search
