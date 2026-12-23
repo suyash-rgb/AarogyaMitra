@@ -540,6 +540,26 @@ class GeoPharmaService:
         return {"kendras": kendras_out, "private_pharmacies": private_out}
 
     @staticmethod
+    def _clean_clinical_use(desc: str, max_chars: int = 240) -> str:
+        """Strip unrelated brand prefixes from salt descriptions and trim at sentence boundary."""
+        s = re.sub(r"\s+", " ", (desc or "").strip())
+        # Strip e.g. 'Gestrim 40 Tablet is a prescription medication primarily used to...'
+        s = re.sub(
+            r"^.*?\b(?:is\s+(?:a\s+)?(?:prescription\s+|combination\s+)?(?:medicine|medication|tablet|capsule|syrup|injection)\s+(?:primarily\s+|mainly\s+)?used\s+(?:to|for|in)\b)",
+            "Used to",
+            s,
+            count=1,
+            flags=re.IGNORECASE,
+        )
+        s = re.sub(r"^Used to\s+to\b", "Used to", s, flags=re.IGNORECASE)
+        s = re.sub(r"^Used to\s+for\b", "Used for", s, flags=re.IGNORECASE)
+        if len(s) > max_chars:
+            cut = s[:max_chars]
+            dot = cut.rfind(".")
+            s = cut[: dot + 1] if dot > 60 else cut.rsplit(" ", 1)[0] + "..."
+        return s
+
+    @staticmethod
     def _build_llm_context(
         matched_items: List[Dict[str, Any]],
         clinical_items: List[Dict[str, Any]],
@@ -563,11 +583,11 @@ class GeoPharmaService:
             ci = item.get("clinical_info")
             if ci:
                 if ci.get("medicine_desc"):
-                    lines.append(f"  Use: {str(ci['medicine_desc'])[:240]}")
+                    lines.append(f"  Use: {GeoPharmaService._clean_clinical_use(str(ci['medicine_desc']))}")
                 if ci.get("side_effects"):
-                    lines.append(f"  Side Effects: {str(ci['side_effects'])[:180]}")
+                    lines.append(f"  Side Effects: {str(ci['side_effects'])[:160]}")
                 if ci.get("drug_interactions"):
-                    lines.append(f"  Interactions: {str(ci['drug_interactions'])[:140]}")
+                    lines.append(f"  Interactions: {str(ci['drug_interactions'])[:120]}")
             blocks.append("\n".join(lines))
 
         if not blocks and clinical_items:
@@ -587,6 +607,59 @@ class GeoPharmaService:
             blocks.append(f"Nearby Jan Aushadhi Kendras: {k_names}\nNearby Private Pharmacies: {p_names}")
 
         return "\n\n".join(blocks)
+
+    @staticmethod
+    def _build_patient_summary(
+        matched_items: List[Dict[str, Any]],
+        clinical_items: List[Dict[str, Any]],
+        safety_warnings: List[str],
+        stores: Dict[str, List[Dict[str, Any]]],
+    ) -> str:
+        """Build a clean, grounded, patient-readable summary directly from Postgres + Qdrant."""
+        sections: List[str] = []
+        for idx, item in enumerate(matched_items[:4], start=1):
+            m = item["match"]
+            lines = [f"{idx}. {m['brand_name']} ({m['raw_composition']})"]
+            ci = item.get("clinical_info")
+            if ci and ci.get("medicine_desc"):
+                lines.append(f"   Use: {GeoPharmaService._clean_clinical_use(str(ci['medicine_desc']))}")
+            if ci and ci.get("side_effects"):
+                se = re.sub(r"\s+", " ", str(ci["side_effects"])).strip()[:160]
+                lines.append(f"   Common Side Effects: {se}")
+            if m.get("jan_aushadhi_name"):
+                if m.get("pmbi_under_process"):
+                    lines.append(f"   Jan Aushadhi: {m['jan_aushadhi_name']} (Price Under Process)")
+                elif m.get("savings_pct") is not None and m["savings_pct"] > 0:
+                    lines.append(
+                        f"   Jan Aushadhi Alternative: {m['jan_aushadhi_name']} — Rs.{m['jan_aushadhi_mrp']} "
+                        f"(Save {m['savings_pct']}% vs Rs.{m['brand_mrp']})"
+                    )
+                elif m.get("savings_pct") is not None and m["savings_pct"] <= 0:
+                    lines.append(
+                        f"   Jan Aushadhi: {m['jan_aushadhi_name']} (Rs.{m['jan_aushadhi_mrp']}) — current brand is already cheaper (Rs.{m['brand_mrp']})"
+                    )
+                else:
+                    lines.append(f"   Jan Aushadhi: {m['jan_aushadhi_name']} — Rs.{m['jan_aushadhi_mrp']}")
+            sections.append("\n".join(lines))
+
+        if not sections and clinical_items:
+            for idx, c in enumerate(clinical_items[:3], start=1):
+                use_txt = GeoPharmaService._clean_clinical_use(str(c.get("medicine_desc", "")))
+                sections.append(f"{idx}. {c.get('canonical_salt_name', '')}\n   Use: {use_txt}")
+
+        if not sections:
+            return "No exact medicine match found in our catalog. Please check the spelling or share the generic salt name."
+
+        if safety_warnings:
+            sections.append("Safety Warnings:\n" + "\n".join(f"- {w}" for w in safety_warnings))
+
+        if stores["kendras"] or stores["private_pharmacies"]:
+            sections.append(
+                f"Nearby Availability: {len(stores['kendras'])} Jan Aushadhi Kendra(s) and "
+                f"{len(stores['private_pharmacies'])} private pharmacy store(s) found."
+            )
+
+        return "\n\n".join(sections)
 
     async def handle_medicine_generic_search(
         self,
@@ -683,7 +756,7 @@ class GeoPharmaService:
                     target_intent="MEDICINE_GENERIC_SEARCH",
                     context=llm_context,
                     max_tokens=320,
-                    temperature=0.3,
+                    temperature=0.1,
                 )
                 llm_answer = llm_res.get("response")
             except Exception as exc:
@@ -691,10 +764,8 @@ class GeoPharmaService:
 
         if llm_answer:
             message = llm_answer
-        elif llm_context:
-            message = llm_context
         else:
-            message = "No exact medicine match found in our catalog. Please check the spelling or share the generic salt name."
+            message = self._build_patient_summary(matched_items, clinical_items, safety_warnings, stores)
 
         return {
             "message": message,

@@ -218,7 +218,7 @@ async def classify_and_route_user_intent(
                 state=state_val,
                 district=dist_val,
                 pincode=pin_val,
-                use_llm=True,
+                use_llm=False,
             )
 
         elif intent in [IntentEnum.SYMPTOM_TRIAGE_REMEDY, IntentEnum.GENERAL_MEDICAL_QA]:

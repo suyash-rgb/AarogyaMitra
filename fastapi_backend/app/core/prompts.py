@@ -163,9 +163,9 @@ def build_dynamic_user_prompt(
             f'Medicine & Clinical Context:\n'
             f'{context}\n\n'
             f'INSTRUCTIONS:\n'
-            f'1. Directly answer the user\'s question (uses, side effects, what each prescribed medicine is for, or generic substitutes) using ONLY the facts in the context above.\n'
-            f'2. If multiple medicines are listed, explain each medicine separately with its active salt, main medical use, and Jan Aushadhi generic alternative/MRP/savings if available.\n'
-            f'3. Mention any Safety Warnings and nearby Jan Aushadhi / generic store options if provided.'
+            f'1. Answer ONLY using the facts above. Do NOT invent medical terms or side effects not listed in the context.\n'
+            f'2. List EACH medicine separately by its Brand name, active Salt, and exact Use from the "Use:" line.\n'
+            f'3. Also include the Jan Aushadhi generic alternative, MRP, and savings % if provided, plus any Safety Warnings.'
         )
 
     if normalized == IntentEnum.SYMPTOM_TRIAGE_REMEDY.value and context:
