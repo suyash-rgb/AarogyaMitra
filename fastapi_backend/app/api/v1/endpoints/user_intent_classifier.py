@@ -170,11 +170,19 @@ async def classify_and_route_user_intent(
                 # If no state/pincode matched or yielded 0, fall back to top Kendras so response is helpful
                 if kendra_res.total_count == 0 and (state_val or pin_val):
                     kendra_res = await jan_aushadhi_kendra_service.search_kendras(session=db, page=1, limit=5)
+                private_res = await geo_pharma_service.find_nearby_stores(
+                    session=db,
+                    state=state_val,
+                    district=extracted_slots.district or (user_context.district if user_context else None),
+                    pincode=pin_val,
+                    limit_per_sector=5,
+                )
                 response_data = {
-                    "message": "Found nearby Jan Aushadhi Kendras for affordable generic medicines.",
+                    "message": "Found nearby Jan Aushadhi Kendras and private generic pharmacies.",
                     "sub_intent": "JAN_AUSHADHI_KENDRA",
                     "sub_confidence": sub_conf,
                     "kendras": [k.model_dump() for k in kendra_res.kendras],
+                    "private_pharmacies": private_res["private_pharmacies"],
                     "total": kendra_res.total_count,
                     "routing_target": "H2_POSTGRES_JAN_AUSHADHI_DB",
                 }
@@ -210,6 +218,7 @@ async def classify_and_route_user_intent(
                 state=state_val,
                 district=dist_val,
                 pincode=pin_val,
+                use_llm=True,
             )
 
         elif intent in [IntentEnum.SYMPTOM_TRIAGE_REMEDY, IntentEnum.GENERAL_MEDICAL_QA]:

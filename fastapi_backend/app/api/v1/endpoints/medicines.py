@@ -19,6 +19,7 @@ async def search_medicines(
     pincode: Optional[str] = Query(None),
     lat: Optional[float] = Query(None),
     lon: Optional[float] = Query(None),
+    use_llm: bool = Query(False, description="Synthesize natural-language answer via Qwen3.5-2B"),
     db: AsyncSession = Depends(get_session),
 ):
     return await geo_pharma_service.handle_medicine_generic_search(
@@ -29,6 +30,7 @@ async def search_medicines(
         pincode=pincode,
         lat=lat,
         lon=lon,
+        use_llm=use_llm,
     )
 
 

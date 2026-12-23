@@ -1,4 +1,4 @@
-"""Unit & E2E tests for H4 MEDICINE_GENERIC_SEARCH (GeoPharmaService + REST + Intent Router)."""
+"""Unit & E2E tests for H4 MEDICINE_GENERIC_SEARCH (Dictionary NER + Postgres + Qdrant + LLM)."""
 
 import sys
 import uuid
@@ -15,7 +15,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.services.geo_pharma_service import GeoPharmaService
 
 
 @pytest.fixture(scope="module")
@@ -24,12 +23,19 @@ def client():
         yield c
 
 
-def test_extract_medicine_candidates_single_and_multi():
-    assert GeoPharmaService.extract_medicine_candidates("generic substitute for Dolo 650") == ["Dolo 650"]
-    multi = GeoPharmaService.extract_medicine_candidates(
-        "Doctor wrote Telma 40 and Glycomet 500, what are these?"
+def test_e2e_dictionary_ner_hinglish_prescription(client: TestClient):
+    """Dictionary NER extracts multiple brands from Hinglish without brittle regex."""
+    res = client.get(
+        "/api/v1/medicines/search",
+        params={"q": "Bhai doctor ne Telma 40 aur Glycomet 500 likha hai, yeh kisliye hai?"},
     )
-    assert multi == ["Telma 40", "Glycomet 500"]
+    assert res.status_code == 200
+    data = res.json()
+    assert "telma 40" in data["extracted_entities"]
+    assert "glycomet 500" in data["extracted_entities"]
+    assert len(data["medicines"]) == 2
+    names = " ".join(item["match"]["brand_name"].lower() for item in data["medicines"])
+    assert "telma" in names and "glycomet" in names
 
 
 def test_e2e_medicines_search_dolo_with_location(client: TestClient):
@@ -45,16 +51,23 @@ def test_e2e_medicines_search_dolo_with_location(client: TestClient):
     assert len(data["nearby_kendras"]) + len(data["nearby_private_pharmacies"]) > 0
 
 
-def test_e2e_plain_text_prescription_multi_drug(client: TestClient):
-    res = client.get(
-        "/api/v1/medicines/search",
-        params={"q": "Doctor wrote Telma 40 and Glycomet 500, what are these?"},
-    )
+def test_e2e_salt_query_paracetamol_deduped_and_single_salt_priority(client: TestClient):
+    """Querying a common salt returns concise, single-salt prioritized results instead of 100+ combos."""
+    res = client.get("/api/v1/medicines/search", params={"q": "Paracetamol"})
     assert res.status_code == 200
     data = res.json()
-    assert len(data["medicines"]) == 2
-    names = " ".join(item["match"]["brand_name"].lower() for item in data["medicines"])
-    assert "telma" in names and "glycomet" in names
+    assert len(data["medicines"]) >= 1
+    top_salt = data["medicines"][0]["match"]["canonical_salt_key"]
+    assert "+" not in top_salt
+
+
+def test_e2e_typo_fallback_word_similarity(client: TestClient):
+    """Typo in brand name falls back cleanly to pg_trgm similarity."""
+    res = client.get("/api/v1/medicines/search", params={"q": "cheaper substitute for Augmentn 625?"})
+    assert res.status_code == 200
+    data = res.json()
+    assert len(data["medicines"]) >= 1
+    assert "augmentin" in data["medicines"][0]["match"]["brand_name"].lower()
 
 
 def test_e2e_pharmacies_nearby_spatial_and_pincode(client: TestClient):
@@ -63,7 +76,10 @@ def test_e2e_pharmacies_nearby_spatial_and_pincode(client: TestClient):
     d_pin = r_pin.json()
     assert len(d_pin["kendras"]) > 0 or len(d_pin["private_pharmacies"]) > 0
 
-    r_geo = client.get("/api/v1/pharmacies/nearby", params={"lat": 22.7196, "lon": 75.8577, "radius_meters": 10000})
+    r_geo = client.get(
+        "/api/v1/pharmacies/nearby",
+        params={"lat": 22.7196, "lon": 75.8577, "radius_meters": 10000},
+    )
     assert r_geo.status_code == 200
     d_geo = r_geo.json()
     assert len(d_geo["kendras"]) > 0 or len(d_geo["private_pharmacies"]) > 0

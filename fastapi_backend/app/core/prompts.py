@@ -160,11 +160,12 @@ def build_dynamic_user_prompt(
     if normalized == IntentEnum.MEDICINE_GENERIC_SEARCH.value and context:
         return (
             f'User Query: "{query_clean}"\n\n'
-            f'Jan Aushadhi Generic Match Data:\n'
+            f'Medicine & Clinical Context:\n'
             f'{context}\n\n'
             f'INSTRUCTIONS:\n'
-            f'1. Highlight the generic active salt and cost comparison.\n'
-            f'2. Mention that Jan Aushadhi kendras carry affordable generic alternatives.'
+            f'1. Directly answer the user\'s question (uses, side effects, what each prescribed medicine is for, or generic substitutes) using ONLY the facts in the context above.\n'
+            f'2. If multiple medicines are listed, explain each medicine separately with its active salt, main medical use, and Jan Aushadhi generic alternative/MRP/savings if available.\n'
+            f'3. Mention any Safety Warnings and nearby Jan Aushadhi / generic store options if provided.'
         )
 
     if normalized == IntentEnum.SYMPTOM_TRIAGE_REMEDY.value and context:

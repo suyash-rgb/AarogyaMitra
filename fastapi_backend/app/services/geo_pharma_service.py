@@ -1,5 +1,6 @@
-"""Async H4 GeoPharmaService combining PostgreSQL (medicine_master, jan_aushadhi_kendras,
-private_generic_pharmacies) and Qdrant (medicines_kb) for all 4 MEDICINE_GENERIC_SEARCH goals:
+"""Async H4 GeoPharmaService combining Dictionary NER, PostgreSQL (medicine_master,
+jan_aushadhi_kendras, private_generic_pharmacies), Qdrant (medicines_kb), and
+optional Qwen3.5-2B open-book synthesis for all 4 MEDICINE_GENERIC_SEARCH goals:
   1. Branded -> Generic substitutes & Jan Aushadhi savings calculation
   2. Medicine usage, dosage context & side effects + safety guardrails
   3. Plain-text multi-medicine prescription explanations
@@ -8,11 +9,12 @@ private_generic_pharmacies) and Qdrant (medicines_kb) for all 4 MEDICINE_GENERIC
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import math
 import re
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from qdrant_client import QdrantClient
 from qdrant_client.http import models as qmodels
@@ -32,41 +34,27 @@ PURE_GENERIC_CHAINS = {
     "Medkart Pharmacy",
 }
 
-FILLER_PREFIX_RE = re.compile(
-    r"^(?:please\s+|can\s+you\s+|could\s+you\s+|tell\s+me\s+|explain\s+|what\s+(?:is|are)\s+|"
-    r"the\s+|a\s+|an\s+|any\s+|"
-    r"doctor\s+(?:wrote|prescribed|gave)\s+|my\s+doctor\s+(?:wrote|prescribed)\s+|"
-    r"prescribed\s+|(?:jan\s+aushadhi\s+)?generic\s+(?:for|substitute\s+for|alternative\s+to|equivalent\s+of)\s+|"
-    r"cheaper\s+(?:alternative|substitute)\s+(?:for|to)\s+|"
-    r"side\s+effects?\s+of\s+|uses?\s+of\s+|price\s+of\s+|jan\s+aushadhi\s+(?:for|of)\s+|"
-    r"where\s+to\s+buy\s+)+",
-    flags=re.IGNORECASE,
-)
+# Stopwords that must never trigger a standalone 1-word Dictionary NER hit
+SINGLE_WORD_STOPWORDS = {
+    "a", "an", "and", "any", "are", "as", "at", "aur", "be", "best", "bhai", "bhi",
+    "buy", "can", "cheap", "cheaper", "cost", "could", "day", "days", "do", "doctor",
+    "dose", "dosage", "drug", "drugs", "effect", "effects", "equivalent", "explain",
+    "for", "from", "gave", "generic", "generics", "get", "give", "hai", "hain", "has",
+    "have", "help", "how", "i", "in", "info", "information", "is", "iska", "it",
+    "jan", "aushadhi", "kendra", "kendras", "ki", "kya", "likha", "list", "me", "med",
+    "medical", "medicine", "medicines", "meds", "milega", "my", "name", "near",
+    "nearby", "need", "of", "on", "one", "or", "pain", "cold", "fever", "cough",
+    "parcha", "pharmacy", "pharmacies", "please", "prescribe", "prescribed", "price",
+    "sasta", "search", "shop", "show", "side", "store", "stores", "substitute",
+    "substitutes", "tablet", "tablets", "capsule", "capsules", "syrup", "take",
+    "tell", "that", "the", "these", "this", "to", "treat", "use", "used", "uses",
+    "what", "where", "which", "with", "would", "wrote", "you", "your", "alternative",
+    "alternatives", "care", "plus", "safe", "act", "star", "sun", "all",
+}
 
-STOPWORDS_CANDIDATE = {
-    "medicine",
-    "medicines",
-    "tablet",
-    "tablets",
-    "capsule",
-    "capsules",
-    "syrup",
-    "generic",
-    "substitute",
-    "alternative",
-    "price",
-    "cost",
-    "uses",
-    "use",
-    "side effects",
-    "near me",
-    "nearby",
-    "jan aushadhi",
-    "kendra",
-    "store",
-    "pharmacy",
-    "what are these",
-    "what is this",
+DOSAGE_TAIL_WORDS = {
+    "tablet", "tablets", "tab", "capsule", "capsules", "cap", "syrup",
+    "suspension", "injection", "drops", "cream", "ointment", "gel", "inhaler",
 }
 
 
@@ -80,7 +68,7 @@ def _haversine_meters(lat1: float, lon1: float, lat2: float, lon2: float) -> flo
 
 
 class GeoPharmaService:
-    """Async PostgreSQL + Qdrant service powering H4 MEDICINE_GENERIC_SEARCH."""
+    """Async PostgreSQL + Qdrant + Dictionary NER service for H4 MEDICINE_GENERIC_SEARCH."""
 
     def __init__(self, qdrant_path: Optional[str] = None):
         if qdrant_path is None:
@@ -89,6 +77,9 @@ class GeoPharmaService:
         self.qdrant_path = qdrant_path
         self._qdrant_client: Optional[QdrantClient] = None
         self._embed_model = None
+        self._dict_loaded = False
+        self._brand_stems: set[str] = set()
+        self._salt_terms: set[str] = set()
 
     def _get_qdrant(self) -> Optional[QdrantClient]:
         if self._qdrant_client is None:
@@ -106,36 +97,86 @@ class GeoPharmaService:
             self._embed_model = TextEmbedding(model_name="BAAI/bge-small-en-v1.5")
         return self._embed_model
 
-    @staticmethod
-    def extract_medicine_candidates(query: str, max_candidates: int = 6) -> List[str]:
-        """Extract 1..N candidate medicine names from single or multi-drug plain-text queries."""
-        cleaned = re.sub(r"[?\"']", " ", query).strip()
-        # Strip common trailing question clauses
-        cleaned = re.sub(
-            r"\b(?:what\s+(?:are|is)\s+(?:these|this|it|they)|near\s+me|in\s+my\s+area|please)\b.*$",
-            "",
-            cleaned,
-            flags=re.IGNORECASE,
-        ).strip(" ,.;:-")
-        cleaned = FILLER_PREFIX_RE.sub("", cleaned).strip(" ,.;:-")
+    async def _ensure_dictionary_loaded(self, session: AsyncSession) -> None:
+        """Lazily load normalized brand stems and generic salt names from medicine_master."""
+        if self._dict_loaded:
+            return
 
-        raw_parts = re.split(r"\s*(?:,|;|\n|&|\+|\band\b)\s*", cleaned, flags=re.IGNORECASE)
-        candidates: List[str] = []
-        for part in raw_parts:
-            p = FILLER_PREFIX_RE.sub("", part).strip(" ,.;:-")
-            if len(p) < 2 or p.lower() in STOPWORDS_CANDIDATE:
+        brand_rows = (
+            await session.execute(select(MedicineMaster.brand_name_norm).distinct())
+        ).scalars().all()
+        salt_rows = (
+            await session.execute(select(MedicineMaster.canonical_salt_key).distinct())
+        ).scalars().all()
+
+        stems: set[str] = set()
+        for bn in brand_rows:
+            if not bn:
                 continue
-            if p.lower() not in {c.lower() for c in candidates}:
-                candidates.append(p)
-            if len(candidates) >= max_candidates:
-                break
+            toks = [t for t in bn.split() if t not in DOSAGE_TAIL_WORDS]
+            if not toks:
+                continue
+            # Index 1-word, 2-word, and 3-word stems (e.g., "dolo", "dolo 650", "augmentin 625 duo")
+            for n in (1, 2, 3):
+                if len(toks) >= n:
+                    phrase = " ".join(toks[:n])
+                    if n == 1 and (len(phrase) < 3 or phrase in SINGLE_WORD_STOPWORDS or phrase.isdigit()):
+                        continue
+                    stems.add(phrase)
 
-        if not candidates and cleaned and len(cleaned) >= 2:
-            candidates.append(cleaned)
+        salts: set[str] = set()
+        for sk in salt_rows:
+            if not sk:
+                continue
+            for part in sk.split("+"):
+                base = part.split("_")[0].replace("-", " ").strip()
+                if len(base) >= 4 and base not in SINGLE_WORD_STOPWORDS:
+                    salts.add(base)
+
+        self._brand_stems = stems
+        self._salt_terms = salts
+        self._dict_loaded = True
+        logger.info(
+            f"GeoPharma Dictionary NER loaded: {len(self._brand_stems):,} brand stems, "
+            f"{len(self._salt_terms):,} salt terms."
+        )
+
+    def extract_medicine_candidates_ner(self, query: str, max_candidates: int = 6) -> List[str]:
+        """Extract medicine entities from arbitrary text using Dictionary NER (3->2->1 window)."""
+        tokens = re.findall(r"[a-zA-Z0-9]+(?:[./-][a-zA-Z0-9]+)?", query.lower())
+        if not tokens:
+            return []
+
+        vocab = self._brand_stems | self._salt_terms
+        candidates: List[str] = []
+        i = 0
+        while i < len(tokens) and len(candidates) < max_candidates:
+            matched_phrase = None
+            advance = 1
+            for win in (3, 2, 1):
+                if i + win > len(tokens):
+                    continue
+                phrase = " ".join(tokens[i : i + win])
+                if win == 1 and (phrase in SINGLE_WORD_STOPWORDS or phrase.isdigit() or len(phrase) < 3):
+                    continue
+                if phrase in vocab:
+                    # If next token is a pure strength number (e.g., "650" after "dolo"), extend even if unseen
+                    matched_phrase = phrase
+                    advance = win
+                    break
+            if matched_phrase:
+                if matched_phrase not in candidates:
+                    candidates.append(matched_phrase)
+                i += advance
+            else:
+                i += 1
         return candidates
 
     @staticmethod
     def _serialize_medicine_row(row: MedicineMaster, similarity_score: Optional[float] = None) -> Dict[str, Any]:
+        raw_comp = row.raw_composition or ""
+        raw_comp = re.sub(r"^&\s*[A-Za-z\s]+?\bLtd\b", "", raw_comp).strip()
+        raw_comp = re.sub(r"ADD$", "", raw_comp).strip()
         return {
             "brand_name": row.brand_name,
             "manufacturer": row.manufacturer,
@@ -146,7 +187,7 @@ class GeoPharmaService:
             "brand_unit_price": float(row.brand_unit_price) if row.brand_unit_price is not None else None,
             "is_discontinued": row.is_discontinued,
             "canonical_salt_key": row.canonical_salt_key,
-            "raw_composition": row.raw_composition,
+            "raw_composition": raw_comp or row.raw_composition,
             "contains_paracetamol": row.contains_paracetamol,
             "schedule_class": row.schedule_class,
             "habit_forming": row.habit_forming,
@@ -168,39 +209,81 @@ class GeoPharmaService:
         self,
         session: AsyncSession,
         query_name: str,
-        limit: int = 5,
+        limit: int = 3,
     ) -> List[Dict[str, Any]]:
-        """Goal 1: Fuzzy-match a brand name via pg_trgm and return Jan Aushadhi & price comparison."""
+        """Goal 1: Match brand/salt via pg_trgm, prioritize single-salt & active brands, dedupe by salt+form."""
         q_norm = re.sub(r"\s+", " ", query_name.strip().lower())
         if len(q_norm) < 2:
             return []
 
         sim_expr = func.similarity(MedicineMaster.brand_name_norm, q_norm)
+        word_sim_expr = func.word_similarity(q_norm, MedicineMaster.brand_name_norm)
         prefix_rank = case(
-            (MedicineMaster.brand_name_norm == q_norm, 2),
+            (MedicineMaster.brand_name_norm == q_norm, 3),
+            (MedicineMaster.brand_name_norm.ilike(f"{q_norm} %"), 2),
             (MedicineMaster.brand_name_norm.ilike(f"{q_norm}%"), 1),
             else_=0,
         )
+        # Prefer single-salt formulations when user searched a single term (no '+' or '/')
+        is_single_query = ("+" not in q_norm) and ("/" not in q_norm)
+        single_salt_rank = case(
+            (MedicineMaster.canonical_salt_key.notlike("%+%"), 1 if is_single_query else 0),
+            else_=0,
+        )
+
+        sim_conds = [
+            MedicineMaster.brand_name_norm.ilike(f"%{q_norm}%"),
+            MedicineMaster.canonical_salt_key.ilike(f"{q_norm.replace(' ', '_')}%"),
+            sim_expr >= 0.35,
+        ]
+        if len(q_norm) >= 5:
+            sim_conds.append(word_sim_expr >= 0.55)
 
         stmt = (
-            select(MedicineMaster, sim_expr.label("sim_score"))
-            .where(
-                or_(
-                    MedicineMaster.brand_name_norm.ilike(f"%{q_norm}%"),
-                    sim_expr >= 0.35,
-                )
-            )
+            select(MedicineMaster, func.greatest(sim_expr, word_sim_expr).label("sim_score"))
+            .where(or_(*sim_conds))
             .order_by(
-                desc(prefix_rank),
-                desc(sim_expr),
                 MedicineMaster.is_discontinued.asc(),
+                desc(prefix_rank),
+                desc(single_salt_rank),
+                desc(sim_expr),
                 desc(MedicineMaster.jan_aushadhi_code.isnot(None)),
+                MedicineMaster.price_anomaly_flag.asc(),
                 desc(MedicineMaster.savings_pct),
             )
-            .limit(limit)
+            .limit(limit * 6)
         )
         rows = (await session.execute(stmt)).all()
-        return [self._serialize_medicine_row(m, sim) for m, sim in rows]
+
+        # Deduplicate by (canonical_salt_key, dosage_form) so generic queries return diverse forms/strengths
+        out: List[Dict[str, Any]] = []
+        seen_salt_form: set[Tuple[str, Optional[str]]] = set()
+        for m, sim in rows:
+            sf_key = (m.canonical_salt_key, m.dosage_form)
+            if sf_key in seen_salt_form:
+                continue
+            seen_salt_form.add(sf_key)
+            out.append(self._serialize_medicine_row(m, sim))
+            if len(out) >= limit:
+                break
+        return out
+
+    async def _word_similarity_fallback(self, session: AsyncSession, query: str) -> List[Dict[str, Any]]:
+        """Fallback for typos in arbitrary sentences using pg_trgm word_similarity."""
+        raw_tokens = re.findall(r"[a-zA-Z0-9]{2,}", query.lower())
+        candidates: List[str] = []
+        for idx, tok in enumerate(raw_tokens):
+            if tok in SINGLE_WORD_STOPWORDS or tok.isdigit():
+                continue
+            if idx + 1 < len(raw_tokens) and raw_tokens[idx + 1].isdigit():
+                candidates.append(f"{tok} {raw_tokens[idx + 1]}")
+            if len(tok) >= 4:
+                candidates.append(tok)
+        for cand in candidates[:4]:
+            hits = await self.search_brand_substitutes(session, cand, limit=2)
+            if hits:
+                return hits
+        return []
 
     async def find_cheaper_siblings(
         self,
@@ -240,7 +323,8 @@ class GeoPharmaService:
         self,
         canonical_salt_key: Optional[str] = None,
         semantic_query: Optional[str] = None,
-        limit: int = 2,
+        limit: int = 3,
+        min_score: float = 0.50,
     ) -> List[Dict[str, Any]]:
         """Goal 2: Fetch salt usage, side effects & drug interactions from Qdrant medicines_kb."""
         client = self._get_qdrant()
@@ -264,20 +348,26 @@ class GeoPharmaService:
                     with_payload=True,
                 )
                 for pt in points:
-                    meta = (pt.payload or {}).get("metadata", {})
-                    results.append(meta)
+                    results.append((pt.payload or {}).get("metadata", {}))
             elif semantic_query:
                 emb = list(self._get_embed_model().embed([semantic_query]))[0].tolist()
                 resp = client.query_points(
                     collection_name="medicines_kb",
                     query=emb,
-                    limit=limit,
+                    limit=limit * 2,
                     with_payload=True,
                 )
+                ranked = []
                 for pt in resp.points:
+                    if float(pt.score) < min_score:
+                        continue
                     meta = (pt.payload or {}).get("metadata", {})
                     meta["score"] = round(float(pt.score), 3)
-                    results.append(meta)
+                    is_nlem = 1 if meta.get("is_nlem_essential") else 0
+                    is_single = 1 if "+" not in str(meta.get("canonical_salt_key", "")) else 0
+                    ranked.append((is_nlem, is_single, float(pt.score), meta))
+                ranked.sort(key=lambda x: (x[0], x[1], x[2]), reverse=True)
+                results = [x[3] for x in ranked[:limit]]
         except Exception as exc:
             logger.warning(f"Qdrant medicines_kb lookup failed: {exc}")
         return results
@@ -285,7 +375,9 @@ class GeoPharmaService:
     @staticmethod
     def build_safety_warnings(meds: List[Dict[str, Any]], clinical_items: List[Dict[str, Any]]) -> List[str]:
         warnings: List[str] = []
-        has_pcm = any(m.get("contains_paracetamol") for m in meds) or any(c.get("contains_paracetamol") for c in clinical_items)
+        has_pcm = any(m.get("contains_paracetamol") for m in meds) or any(
+            c.get("contains_paracetamol") for c in clinical_items
+        )
         schedules = {m.get("schedule_class") for m in meds if m.get("schedule_class")} | {
             c.get("schedule_class") for c in clinical_items if c.get("schedule_class")
         }
@@ -447,6 +539,55 @@ class GeoPharmaService:
 
         return {"kendras": kendras_out, "private_pharmacies": private_out}
 
+    @staticmethod
+    def _build_llm_context(
+        matched_items: List[Dict[str, Any]],
+        clinical_items: List[Dict[str, Any]],
+        safety_warnings: List[str],
+        stores: Dict[str, List[Dict[str, Any]]],
+    ) -> str:
+        """Compress retrieved Postgres + Qdrant facts into a tight ~600-token open-book context."""
+        blocks: List[str] = []
+        for item in matched_items[:3]:
+            m = item["match"]
+            lines = [f"- Brand: {m['brand_name']} | Salt: {m['raw_composition']} | Pack: {m['pack_size_label']} | Brand MRP: Rs.{m['brand_mrp']}"]
+            if m.get("jan_aushadhi_name"):
+                if m.get("pmbi_under_process"):
+                    lines.append(f"  Jan Aushadhi: {m['jan_aushadhi_name']} (Price Under Process)")
+                elif m.get("savings_pct") is not None and m["savings_pct"] > 0:
+                    lines.append(f"  Jan Aushadhi: {m['jan_aushadhi_name']} | MRP: Rs.{m['jan_aushadhi_mrp']} | Save {m['savings_pct']}%")
+                elif m.get("savings_pct") is not None and m["savings_pct"] <= 0:
+                    lines.append(f"  Jan Aushadhi: {m['jan_aushadhi_name']} (Rs.{m['jan_aushadhi_mrp']}) — current brand is already cheaper")
+                else:
+                    lines.append(f"  Jan Aushadhi: {m['jan_aushadhi_name']} | MRP: Rs.{m['jan_aushadhi_mrp']}")
+            ci = item.get("clinical_info")
+            if ci:
+                if ci.get("medicine_desc"):
+                    lines.append(f"  Use: {str(ci['medicine_desc'])[:240]}")
+                if ci.get("side_effects"):
+                    lines.append(f"  Side Effects: {str(ci['side_effects'])[:180]}")
+                if ci.get("drug_interactions"):
+                    lines.append(f"  Interactions: {str(ci['drug_interactions'])[:140]}")
+            blocks.append("\n".join(lines))
+
+        if not blocks and clinical_items:
+            for c in clinical_items[:3]:
+                blocks.append(
+                    f"- Salt: {c.get('canonical_salt_name', '')}\n"
+                    f"  Use: {str(c.get('medicine_desc', ''))[:240]}\n"
+                    f"  Side Effects: {str(c.get('side_effects', ''))[:160]}"
+                )
+
+        if safety_warnings:
+            blocks.append("Safety Warnings:\n" + "\n".join(f"  * {w}" for w in safety_warnings))
+
+        if stores["kendras"] or stores["private_pharmacies"]:
+            k_names = ", ".join(s["store_name"] for s in stores["kendras"][:3]) or "None"
+            p_names = ", ".join(f"{s['store_name']} ({s['brand_name']})" for s in stores["private_pharmacies"][:3]) or "None"
+            blocks.append(f"Nearby Jan Aushadhi Kendras: {k_names}\nNearby Private Pharmacies: {p_names}")
+
+        return "\n\n".join(blocks)
+
     async def handle_medicine_generic_search(
         self,
         session: AsyncSession,
@@ -456,18 +597,18 @@ class GeoPharmaService:
         pincode: Optional[str] = None,
         lat: Optional[float] = None,
         lon: Optional[float] = None,
+        use_llm: bool = False,
     ) -> Dict[str, Any]:
         """Unified H4 handler executing Goals 1, 2, 3, and 4."""
-        candidates = self.extract_medicine_candidates(query)
+        await self._ensure_dictionary_loaded(session)
+        candidates = self.extract_medicine_candidates_ner(query)
+
         matched_items: List[Dict[str, Any]] = []
         clinical_items: List[Dict[str, Any]] = []
         seen_salts: set[str] = set()
 
         for cand in candidates:
             hits = await self.search_brand_substitutes(session, cand, limit=1 if len(candidates) > 1 else 3)
-            if not hits and len(cand.split()) > 3:
-                tail = " ".join(cand.split()[-2:])
-                hits = await self.search_brand_substitutes(session, tail, limit=1 if len(candidates) > 1 else 3)
             if not hits:
                 continue
             top = hits[0]
@@ -486,9 +627,33 @@ class GeoPharmaService:
                 "clinical_info": clinical[0] if clinical else None,
             })
 
-        # Fallback: semantic Qdrant lookup if no brand matched (e.g., symptom/salt/interaction query)
+        # Typo fallback via pg_trgm word_similarity if Dictionary NER found no brand
         if not matched_items:
-            semantic_hits = self.get_salt_clinical_info(semantic_query=query, limit=3)
+            typo_hits = await self._word_similarity_fallback(session, query)
+            if typo_hits:
+                top = typo_hits[0]
+                salt_key = top["canonical_salt_key"]
+                clinical = self.get_salt_clinical_info(canonical_salt_key=salt_key)
+                clinical_items.extend(clinical)
+                matched_items.append({
+                    "query_term": top["brand_name"],
+                    "match": top,
+                    "cheaper_branded_alternatives": await self.find_cheaper_siblings(
+                        session, salt_key, exclude_brand=top["brand_name"], limit=2
+                    ),
+                    "clinical_info": clinical[0] if clinical else None,
+                })
+
+        # Semantic Qdrant lookup ONLY for symptom/condition queries (not unknown brand names)
+        is_condition_query = bool(
+            re.search(
+                r"\b(?:for|treat|treating|relief\s+from|cure)\s+(?:fever|pain|cold|cough|acidity|gas|headache|allergy|infection|diabetes|bp|pressure|vomiting|diarrhea)\b",
+                query,
+                flags=re.IGNORECASE,
+            )
+        )
+        if not matched_items and is_condition_query:
+            semantic_hits = self.get_salt_clinical_info(semantic_query=query, limit=3, min_score=0.60)
             clinical_items.extend(semantic_hits)
 
         safety_warnings = self.build_safety_warnings(
@@ -505,43 +670,35 @@ class GeoPharmaService:
             lon=lon,
         )
 
-        # Build concise patient-readable summary message
-        summary_lines: List[str] = []
-        for item in matched_items:
-            m = item["match"]
-            line = f"{m['brand_name']} ({m['raw_composition']})"
-            if m.get("jan_aushadhi_name"):
-                if m.get("pmbi_under_process"):
-                    line += f" -> Jan Aushadhi: {m['jan_aushadhi_name']} (Price Under Process)"
-                elif m.get("savings_pct") is not None and m["savings_pct"] > 0:
-                    line += f" -> Jan Aushadhi: {m['jan_aushadhi_name']} (₹{m['jan_aushadhi_mrp']}, save {m['savings_pct']}%)"
-                elif m.get("savings_pct") is not None and m["savings_pct"] <= 0:
-                    line += f" -> Current brand is already cheaper than Jan Aushadhi ({m['jan_aushadhi_name']}, ₹{m['jan_aushadhi_mrp']})"
-                else:
-                    line += f" -> Jan Aushadhi: {m['jan_aushadhi_name']} (₹{m['jan_aushadhi_mrp']})"
-            if item.get("clinical_info") and item["clinical_info"].get("medicine_desc"):
-                desc_snippet = item["clinical_info"]["medicine_desc"][:180].rstrip()
-                line += f" | Use: {desc_snippet}..."
-            summary_lines.append(line)
+        llm_context = self._build_llm_context(matched_items, clinical_items, safety_warnings, stores)
+        llm_answer: Optional[str] = None
+        if use_llm and (matched_items or clinical_items) and llm_context:
+            try:
+                from app.services.llm_service import LLMService
 
-        if not summary_lines and clinical_items:
-            for c in clinical_items[:2]:
-                summary_lines.append(
-                    f"{c.get('canonical_salt_name', '')}: {str(c.get('medicine_desc', ''))[:200]}"
+                llm = LLMService.get_instance()
+                llm_res = await asyncio.to_thread(
+                    llm.generate_response,
+                    prompt=query,
+                    target_intent="MEDICINE_GENERIC_SEARCH",
+                    context=llm_context,
+                    max_tokens=320,
+                    temperature=0.3,
                 )
+                llm_answer = llm_res.get("response")
+            except Exception as exc:
+                logger.warning(f"LLM open-book synthesis skipped (falling back to structured summary): {exc}")
 
-        if not summary_lines:
-            message = "No exact medicine match found in our catalog. Please check the spelling or share the generic salt name."
+        if llm_answer:
+            message = llm_answer
+        elif llm_context:
+            message = llm_context
         else:
-            message = "\n".join(summary_lines)
-            if stores["kendras"] or stores["private_pharmacies"]:
-                message += (
-                    f"\nFound {len(stores['kendras'])} Jan Aushadhi Kendra(s) and "
-                    f"{len(stores['private_pharmacies'])} private pharmacy store(s) nearby."
-                )
+            message = "No exact medicine match found in our catalog. Please check the spelling or share the generic salt name."
 
         return {
             "message": message,
+            "extracted_entities": candidates,
             "medicines": matched_items,
             "clinical_matches": clinical_items if not matched_items else [],
             "safety_warnings": safety_warnings,
