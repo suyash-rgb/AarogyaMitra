@@ -101,3 +101,102 @@ def test_e2e_router_classify_medicine_generic_search(client: TestClient):
     assert rd["routing_target"] == "H4_POSTGRES_QDRANT_GEO_PHARMA"
     assert len(rd["medicines"]) >= 1
     assert "augmentin" in rd["medicines"][0]["match"]["brand_name"].lower()
+
+
+def test_e2e_dosage_guidance_and_paracetamol_safety(client: TestClient):
+    """1. User asking dosage / safety guidance for a medicine."""
+    device_id = f"e2e-dose-{uuid.uuid4().hex[:8]}"
+    res = client.post(
+        f"/api/v1/router/classify?deviceId={device_id}",
+        json={
+            "query": "What is the dosage and safety guidance for Dolo 650?",
+            "user_context": {"state": "Madhya Pradesh", "pincode": "452001", "language": "en"},
+        },
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["intent"] == "MEDICINE_GENERIC_SEARCH"
+    rd = body["response_data"]
+    assert len(rd["medicines"]) >= 1
+    assert "dolo" in rd["medicines"][0]["match"]["brand_name"].lower()
+    assert any("4,000 mg/day" in w for w in rd["safety_warnings"])
+    assert "Use:" in rd["message"]
+
+
+def test_e2e_side_effect_guidance(client: TestClient):
+    """2. Side-effect guidance for a medicine."""
+    device_id = f"e2e-se-{uuid.uuid4().hex[:8]}"
+    res = client.post(
+        f"/api/v1/router/classify?deviceId={device_id}",
+        json={
+            "query": "What are the side effects of Glycomet 500?",
+            "user_context": {"state": "Madhya Pradesh", "pincode": "452001", "language": "en"},
+        },
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["intent"] == "MEDICINE_GENERIC_SEARCH"
+    rd = body["response_data"]
+    assert len(rd["medicines"]) >= 1
+    assert "glycomet" in rd["medicines"][0]["match"]["brand_name"].lower()
+    assert rd["medicines"][0]["clinical_info"]["side_effects"]
+    assert "Common Side Effects:" in rd["message"]
+
+
+def test_e2e_brand_to_generic_fuzzy_substitution_and_savings(client: TestClient):
+    """3. Fuzzy brand-to-generic substitution with Jan Aushadhi MRP and savings %."""
+    device_id = f"e2e-sub-{uuid.uuid4().hex[:8]}"
+    res = client.post(
+        f"/api/v1/router/classify?deviceId={device_id}",
+        json={
+            "query": "Jan Aushadhi substitute and savings for Augmentn 625",
+            "user_context": {"state": "Madhya Pradesh", "pincode": "452001", "language": "en"},
+        },
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["intent"] == "MEDICINE_GENERIC_SEARCH"
+    rd = body["response_data"]
+    assert len(rd["medicines"]) >= 1
+    m = rd["medicines"][0]["match"]
+    assert "augmentin" in m["brand_name"].lower()
+    assert "amoxycillin" in m["raw_composition"].lower()
+    assert m["jan_aushadhi_mrp"] is not None
+    assert m["savings_pct"] is not None and m["savings_pct"] > 0
+
+
+def test_e2e_prescription_uses_telma_and_glycomet(client: TestClient):
+    """Plain-text prescription query returns uses and Jan Aushadhi savings for both tablets."""
+    device_id = f"e2e-rx-{uuid.uuid4().hex[:8]}"
+    res = client.post(
+        f"/api/v1/router/classify?deviceId={device_id}",
+        json={
+            "query": "Doctor wrote Telma 40 and Glycomet 500, what are these?",
+            "user_context": {"state": "Madhya Pradesh", "pincode": "452001", "language": "en"},
+        },
+    )
+    assert res.status_code == 200
+    rd = res.json()["response_data"]
+    assert len(rd["medicines"]) == 2
+    msg = rd["message"].lower()
+    assert "high blood pressure" in msg and "type 2 diabetes" in msg
+
+
+def test_e2e_generic_stores_near_me_router(client: TestClient):
+    """Generic stores near me returns both Jan Aushadhi Kendras and private generic pharmacies."""
+    device_id = f"e2e-loc-{uuid.uuid4().hex[:8]}"
+    res = client.post(
+        f"/api/v1/router/classify?deviceId={device_id}",
+        json={
+            "query": "Where can i find generic medicines near me?",
+            "user_context": {"state": "Madhya Pradesh", "pincode": "452001", "language": "en"},
+        },
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["intent"] == "FACILITY_LOCATOR"
+    rd = body["response_data"]
+    assert rd["sub_intent"] == "JAN_AUSHADHI_KENDRA"
+    assert len(rd["kendras"]) > 0
+    assert len(rd["private_pharmacies"]) > 0
+
