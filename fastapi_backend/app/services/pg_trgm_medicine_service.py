@@ -1,11 +1,14 @@
-"""Async H4 GeoPharmaService (Option 2): Pure PostgreSQL pg_trgm + Multi-Drug Splitting +
-bge-small Cosine Sub-Router + Qdrant (medicines_kb) + Guardrails.
+"""Async H4 PgTrgmMedicineService (Clean Option 2): Pure PostgreSQL pg_trgm +
+General English-Frequency Filtering (wordfreq) + bge-small Sub-Router & Sentence Retrieval.
 
-Covers all 4 MEDICINE_GENERIC_SEARCH goals with 0 MB Python dictionary RAM:
-  1. Branded -> Generic substitutes & Jan Aushadhi savings calculation
-  2. Medicine usage, dosage/timing, interactions, precautions & safety guardrails
-  3. Plain-text multi-medicine prescription splitting & explanations
-  4. Nearby Jan Aushadhi Kendra & private generic pharmacy availability
+No hand-curated English stopword lists and no regex section-extraction cues:
+  1. Entity Extraction: Splits clauses and drops high-frequency English words
+     (Zipf >= 3.5 via `wordfreq`) unless anchored by a numeric strength, combo
+     suffix, or dosage form; queries `medicine_master` directly via `pg_trgm` GIN.
+  2. Sub-Intent & Section Extraction: Uses `BAAI/bge-small-en-v1.5` cosine similarity
+     both to route the H4 sub-intent and to rank monograph sentences by relevance.
+  3. Safety & Grounding Guardrails: Paracetamol toxicity, Schedule H/H1/X, NLEM 2022,
+     overdose alert, OOV/strength validation, and sibling-brand scrubbing.
 """
 
 from __future__ import annotations
@@ -23,6 +26,7 @@ from qdrant_client import QdrantClient
 from qdrant_client.http import models as qmodels
 from sqlalchemy import and_, case, desc, func, literal, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
+from wordfreq import zipf_frequency
 
 from app.db.models.jan_aushadhi_kendra import JanAushadhiKendra
 from app.db.models.medicine_master import MedicineMaster
@@ -38,36 +42,10 @@ PURE_GENERIC_CHAINS = {
     "Medkart Pharmacy",
 }
 
-# Words that must not trigger standalone brand lookups
-SINGLE_WORD_STOPWORDS = {
-    "a", "about", "acidity", "act", "after", "alcohol", "all", "allergy", "allergies",
-    "along", "alternative", "alternatives", "an", "and", "another", "any", "are", "as",
-    "at", "aur", "aushadhi", "available", "be", "bedtime", "before", "best", "between",
-    "bhai", "bhi", "breastfeed", "breastfeeding", "buy", "can", "care", "cheap", "cheaper",
-    "cold", "coming", "cost", "could", "cough", "counter", "cure", "daily", "day", "days",
-    "diarrhea", "difference", "disease", "dizzy", "do", "doctor", "does", "dose", "dosage",
-    "drive", "driving", "drowsy", "drug", "drugs", "during", "effect", "effects", "empty",
-    "equivalent", "evening", "explain", "extra", "father", "fever", "find", "food", "for",
-    "from", "gave", "generic", "generics", "get", "give", "gold", "gout", "hai", "hain",
-    "has", "have", "headache", "heart", "heartburn", "hello", "help", "hi", "how", "i",
-    "if", "in", "info", "information", "interact", "interaction", "interactions", "is",
-    "iska", "it", "jan", "kendra", "kendras", "ki", "kidney", "kya", "likha", "list",
-    "liver", "max", "me", "meal", "meals", "med", "medical", "medicine", "medicines",
-    "meds", "mild", "milega", "miss", "missed", "morning", "mother", "my", "name", "near",
-    "nearby", "need", "night", "no", "not", "of", "on", "one", "option", "options", "or",
-    "over", "pain", "parcha", "pharmacies", "pharmacy", "pill", "pills", "please", "plus",
-    "pregnant", "pregnancy", "prescribe", "prescribed", "prescription", "pressure", "price",
-    "problem", "problems", "relief", "remember", "rest", "safe", "safety", "sasta", "save",
-    "savings", "search", "seasonal", "shop", "should", "show", "side", "skin", "sleepiness",
-    "stomach", "stop", "stopped", "stopping", "store", "stores", "substitute", "substitutes",
-    "suddenly", "sun", "swallowed", "take", "taken", "taking", "tell", "thank", "thanks",
-    "that", "the", "these", "this", "throat", "time", "to", "together", "took", "treat",
-    "treating", "use", "used", "uses", "vomiting", "want", "water", "what", "when",
-    "where", "which", "while", "with", "without", "work", "works", "would", "wrote",
-    "you", "your", "guidance", "instruction", "instructions", "precaution", "precautions",
-    "warning", "warnings", "recommend", "recommended",
-}
+# Threshold above which a standalone word is treated as ordinary English rather than a brand/salt
+ENGLISH_ZIPF_THRESHOLD = 3.5
 
+# Closed-class pharmaceutical dosage forms (aligned with medicine_master.dosage_form)
 DOSAGE_TAIL_WORDS = {
     "tablet", "tablets", "tab", "capsule", "capsules", "cap", "syrup",
     "suspension", "injection", "drops", "drop", "cream", "ointment",
@@ -99,7 +77,6 @@ US_TO_IN_SALT_MAP = {
     "lignocaine": "lidocaine",
 }
 
-# Short alphanumeric suffixes that attach to a brand stem (e.g., "Pan D", "Telma H")
 COMBO_ALPHA_SUFFIXES = {"d", "h", "m", "f", "dt", "sr", "cr", "er", "xl", "dsr", "duo", "plus", "forte", "am"}
 
 H4_SUB_INTENT_PROTOTYPES: Dict[str, List[str]] = {
@@ -147,7 +124,7 @@ def _haversine_meters(lat1: float, lon1: float, lat2: float, lon2: float) -> flo
 
 
 class PgTrgmMedicineService:
-    """Async Pure-PostgreSQL pg_trgm + bge-small Sub-Router + Qdrant H4 service."""
+    """Async Pure-PostgreSQL pg_trgm + wordfreq + bge-small Sub-Router H4 service."""
 
     def __init__(self, qdrant_path: Optional[str] = None):
         if qdrant_path is None:
@@ -203,9 +180,7 @@ class PgTrgmMedicineService:
     @staticmethod
     def _normalize_query_text(query: str) -> str:
         s = (query or "").lower()
-        # Split merged brand+strength tokens like telma40 -> telma 40, dolo650 -> dolo 650
         s = re.sub(r"\b([a-z]{3,})(\d+(?:\.\d+)?)(mg|mcg|ml|gm|g|iu)?\b", r"\1 \2\3", s)
-        # Apply US/INN salt normalization
         for us_term, in_term in US_TO_IN_SALT_MAP.items():
             s = re.sub(rf"\b{re.escape(us_term)}\b", in_term, s)
         return re.sub(r"\s+", " ", s).strip()
@@ -227,8 +202,14 @@ class PgTrgmMedicineService:
                 return DOSAGE_FORM_HINTS[tok]
         return None
 
+    @staticmethod
+    def _is_common_english_word(tok: str) -> bool:
+        """Return True when `tok` is an ordinary English word rather than a drug/brand token."""
+        if not tok.isalpha():
+            return False
+        return zipf_frequency(tok, "en") >= ENGLISH_ZIPF_THRESHOLD
+
     async def _is_brand_prefix_in_db(self, session: AsyncSession, phrase: str) -> bool:
-        """Fast Postgres prefix probe using idx_med_master_brand_trgm / btree without RAM dict."""
         p = phrase.strip().lower()
         if len(p) < 2:
             return False
@@ -250,11 +231,7 @@ class PgTrgmMedicineService:
     async def split_medicine_clauses(
         self, session: AsyncSession, query: str, max_clauses: int = 6
     ) -> List[Tuple[str, Optional[str]]]:
-        """3-Stage Multi-Drug Clause Splitter (pure Postgres, 0 MB Python dict):
-        1. Lexical repair (merged strength splitting, US salt aliases) + form-hint extraction
-        2. Delimiter splitting + stopword/scaffold stripping
-        3. Unsegmented numeric-strength boundary split + Postgres verification for numberless chunks
-        """
+        """3-Stage Multi-Drug Clause Splitter using general English frequency (wordfreq) + Postgres."""
         norm_q = self._normalize_query_text(query)
         raw_segments = re.split(r"[,;&+\n]+|\b(?:and|along with|with|plus|vs|versus|or)\b", norm_q)
 
@@ -264,10 +241,8 @@ class PgTrgmMedicineService:
             form_hint = self._detect_dosage_form_hint(tokens)
             kept: List[str] = []
             for idx, tok in enumerate(tokens):
-                # Strip trailing dosage form word after extracting form_hint
                 if tok in DOSAGE_TAIL_WORDS:
                     continue
-                # Keep numeric/unit strength or short combo suffix if anchored to a preceding brand token
                 is_strength = bool(re.match(r"^\d+(?:\.\d+)?(?:mg|mcg|ml|gm|g|iu)?$", tok))
                 if is_strength:
                     if kept:
@@ -276,25 +251,23 @@ class PgTrgmMedicineService:
                 if tok in COMBO_ALPHA_SUFFIXES and kept and not kept[-1].isdigit():
                     kept.append(tok)
                     continue
-                # Strip non-brand English words (unless followed by an explicit strength like "care 40")
-                next_is_strength = (
-                    idx + 1 < len(tokens)
-                    and bool(re.match(r"^\d+(?:\.\d+)?(?:mg|mcg|ml|gm|g|iu)?$", tokens[idx + 1]))
-                )
-                if tok in SINGLE_WORD_STOPWORDS and not next_is_strength:
+
+                # Keep a common English word ONLY if immediately anchored by a strength, combo suffix, or dosage form
+                next_tok = tokens[idx + 1] if idx + 1 < len(tokens) else ""
+                next_is_strength = bool(re.match(r"^\d+(?:\.\d+)?(?:mg|mcg|ml|gm|g|iu)?$", next_tok))
+                next_is_anchor = next_is_strength or (next_tok in COMBO_ALPHA_SUFFIXES) or (next_tok in DOSAGE_TAIL_WORDS)
+
+                if self._is_common_english_word(tok) and not next_is_anchor:
                     continue
                 if len(tok) < 3 and not next_is_strength:
-                    # Preserve 2-letter alphanumeric brand prefixes when followed by a strength (e.g., "aa 5")
                     continue
                 kept.append(tok)
 
             if kept:
                 raw_chunks.append((kept, form_hint))
 
-        # Stage 3: Split unsegmented chunks on numeric/combo boundaries & unjoined multi-word entities
         clauses: List[Tuple[str, Optional[str]]] = []
         for tokens, form_hint in raw_chunks:
-            # First split on numeric strength anchors (e.g. ["ecosprin", "75", "rosuvas", "10"])
             sub_groups: List[List[str]] = []
             cur: List[str] = []
             for tok in tokens:
@@ -304,13 +277,11 @@ class PgTrgmMedicineService:
                     sub_groups.append(cur)
                     cur = []
                 elif tok in COMBO_ALPHA_SUFFIXES and len(cur) >= 2:
-                    # e.g., ["pan", "d"] before ["azithral"]
                     sub_groups.append(cur)
                     cur = []
             if cur:
                 sub_groups.append(cur)
 
-            # For any remaining group with 2+ alpha words and no digits, probe 2-word vs split via Postgres
             for grp in sub_groups:
                 if len(grp) <= 1 or any(re.search(r"\d", t) for t in grp):
                     phrase = " ".join(grp)
@@ -334,7 +305,6 @@ class PgTrgmMedicineService:
         return clauses[:max_clauses]
 
     async def probe_bare_medicine_name(self, session: AsyncSession, query: str) -> bool:
-        """Fast Postgres probe for short 1-3 word queries misrouted as OUT_OF_SCOPE_GENERAL."""
         clauses = await self.split_medicine_clauses(session, query, max_clauses=2)
         for cand, form_hint in clauses:
             hits = await self.search_brand_substitutes(session, cand, limit=1, dosage_form_hint=form_hint)
@@ -378,14 +348,12 @@ class PgTrgmMedicineService:
     def _validate_candidate_match(
         self, query_norm: str, row: MedicineMaster, sim_score: float, dosage_form_hint: Optional[str]
     ) -> bool:
-        """OOV & near-miss rejection guardrail (prevents 'GlycoFake 999' / 'Zintaxim 500' hallucinations)."""
         brand_low = row.brand_name_norm or ""
         salt_low = row.canonical_salt_key or ""
         q_nums = self._extract_strength_numbers(query_norm)
         q_base = self._extract_base_alpha(query_norm)
         m_base = self._extract_base_alpha(brand_low)
 
-        # If user queried a salt (e.g., "paracetamol 500", "atorvastatin"), allow salt-key match directly
         is_salt_match = bool(q_base) and q_base.replace(" ", "_") in salt_low
 
         if q_nums:
@@ -396,7 +364,6 @@ class PgTrgmMedicineService:
         if is_salt_match:
             return True
 
-        # Exact or clean prefix match passes
         q_hyphen = query_norm.replace(" ", "-")
         if (
             brand_low.startswith(f"{query_norm} ")
@@ -407,8 +374,6 @@ class PgTrgmMedicineService:
         ):
             return True
 
-        # For fuzzy typo recovery (e.g., Ecosprn -> Ecosprin, Augmentn -> Augmentin):
-        # Require same initial letter + high base-name similarity + compatible dosage form if specified
         if not q_base or not m_base or q_base[0] != m_base[0]:
             return False
         if dosage_form_hint and row.dosage_form and row.dosage_form.lower() != dosage_form_hint.lower():
@@ -423,15 +388,12 @@ class PgTrgmMedicineService:
         limit: int = 3,
         dosage_form_hint: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
-        """Goal 1: GIN-indexed pg_trgm brand + salt lookup with strength, form & OOV guardrails."""
         q_norm = re.sub(r"\s+", " ", self._normalize_query_text(query_name))
         if len(q_norm) < 2:
             return []
 
         q_hyphen = q_norm.replace(" ", "-")
         q_base = self._extract_base_alpha(q_norm)
-        q_nums = self._extract_strength_numbers(q_norm)
-        # Strip 'mg'/'mcg' suffix for broader prefix matching (e.g., 'calpol 120mg' matches 'calpol 120 tablet' or 'calpol 120mg suspension')
         q_num_prefix = re.sub(r"(\d+(?:\.\d+)?)(?:mg|mcg|ml|gm|g|iu)\b", r"\1", q_norm)
 
         sim_expr = func.similarity(MedicineMaster.brand_name_norm, q_norm)
@@ -456,7 +418,6 @@ class PgTrgmMedicineService:
             else_=0,
         )
 
-        # Anchor-first indexed lookup (avoids full-table scans when prefix/salt matches)
         salt_prefix = (q_base or q_norm).replace(" ", "_")
         anchor_conds = [
             MedicineMaster.brand_name_norm.ilike(f"{q_num_prefix}%"),
@@ -483,7 +444,6 @@ class PgTrgmMedicineService:
         )
         rows = (await session.execute(stmt_fast)).all()
 
-        # Fuzzy GIN-indexed fallback via pg_trgm '%' / '<%' only if anchor lookup returned no valid hits
         valid_rows: List[Tuple[MedicineMaster, float]] = [
             (m, float(sim or 0.0))
             for m, sim in rows
@@ -539,7 +499,6 @@ class PgTrgmMedicineService:
         exclude_brand: Optional[str] = None,
         limit: int = 3,
     ) -> List[Dict[str, Any]]:
-        """Return active, lowest unit-price alternative brands sharing the same canonical_salt_key."""
         conds = [
             MedicineMaster.canonical_salt_key == canonical_salt_key,
             MedicineMaster.is_discontinued.is_(False),
@@ -573,7 +532,6 @@ class PgTrgmMedicineService:
         limit: int = 3,
         min_score: float = 0.50,
     ) -> List[Dict[str, Any]]:
-        """Goal 2: Fetch salt usage, side effects & drug interactions from Qdrant medicines_kb."""
         client = self._get_qdrant()
         if client is None or not client.collection_exists("medicines_kb"):
             return []
@@ -634,7 +592,6 @@ class PgTrgmMedicineService:
         }
         deprecated = any(c.get("nlem_deprecated_warning") for c in clinical_items)
 
-        # Overdose red-flag check even when Laya routes an excess-pill query to H4
         is_overdose = bool(
             re.search(
                 r"\b(?:overdose|too\s+many\s+(?:tablets?|pills?|capsules?)|(?:took|swallowed|consumed|ate)\s+\d{2,})\b",
@@ -671,7 +628,6 @@ class PgTrgmMedicineService:
         radius_meters: int = 10000,
         limit_per_sector: int = 5,
     ) -> Dict[str, List[Dict[str, Any]]]:
-        """Goal 4: Retrieve nearby Jan Aushadhi Kendras (public) and private generic pharmacies."""
         kendras_out: List[Dict[str, Any]] = []
         private_out: List[Dict[str, Any]] = []
 
@@ -803,12 +759,10 @@ class PgTrgmMedicineService:
 
     @staticmethod
     def _scrub_sibling_brands(text_val: str, target_brand: Optional[str]) -> str:
-        """Replace scraped source-brand references in shared salt monographs with target_brand."""
         s = re.sub(r"\s+", " ", (text_val or "").strip())
         if not s or not target_brand:
             return s
         target_first = re.split(r"[\s\-]+", target_brand.strip())[0].lower()
-        # Match e.g. 'Restyl 0.5mg Tablet SR', 'Zyloric 300 Tablet', 'Ranisun Tablet', 'Zyrik'
         form_pattern = (
             r"\b([A-Z][A-Za-z0-9\-]*(?:\s+[A-Z0-9][A-Za-z0-9.\-]*){0,2}"
             r"\s+(?:Tablet|Capsule|Syrup|Suspension|Injection|Drops|Cream|Ointment|Gel)"
@@ -822,85 +776,48 @@ class PgTrgmMedicineService:
                 return target_brand
             return found
 
-        s = re.sub(form_pattern, _repl_full, s)
-        return s
+        return re.sub(form_pattern, _repl_full, s)
 
-    @staticmethod
     def _extract_targeted_section(
+        self,
         clinical_info: Dict[str, Any],
         sub_intent: str,
         query: str,
         target_brand: Optional[str] = None,
     ) -> Tuple[str, str]:
-        """Extract query-relevant sentences from flattened Qdrant monograph instead of truncating at 240 chars."""
-        desc = PgTrgmMedicineService._scrub_sibling_brands(str(clinical_info.get("medicine_desc") or ""), target_brand)
-        se = PgTrgmMedicineService._scrub_sibling_brands(str(clinical_info.get("side_effects") or ""), target_brand)
-        di = PgTrgmMedicineService._scrub_sibling_brands(str(clinical_info.get("drug_interactions") or ""), target_brand)
+        """Rank monograph sentences purely via bge-small cosine similarity against the query (no regex cues)."""
+        desc = self._scrub_sibling_brands(str(clinical_info.get("medicine_desc") or ""), target_brand)
+        se = self._scrub_sibling_brands(str(clinical_info.get("side_effects") or ""), target_brand)
+        di = self._scrub_sibling_brands(str(clinical_info.get("drug_interactions") or ""), target_brand)
         q_low = (query or "").lower()
 
-        # Split sentences cleanly (preserving sentence boundary)
-        sentences = [sent.strip() for sent in re.split(r"(?<=[.!?])\s+", desc) if sent.strip()]
+        sentences = [sent.strip() for sent in re.split(r"(?<=[.!?])\s+", desc) if len(sent.strip()) > 12]
+        use_txt = ""
+        if sentences and query.strip():
+            model = self._get_embed_model()
+            vecs = np.array(list(model.embed([query.strip()] + sentences)), dtype=np.float32)
+            norms = np.linalg.norm(vecs, axis=1, keepdims=True)
+            norms[norms == 0] = 1.0
+            vecs = vecs / norms
+            q_vec = vecs[0]
+            s_vecs = vecs[1:]
+            scores = s_vecs @ q_vec
+            top_indices = np.argsort(scores)[::-1][:3]
+            # Preserve natural reading order of the top-3 highest-scoring sentences
+            selected = [sentences[i] for i in sorted(top_indices) if float(scores[i]) >= 0.45]
+            if selected:
+                use_txt = " ".join(selected)
 
-        cue_patterns: List[Tuple[str, str]] = [
-            (r"miss(?:ed)?", r"\b(miss(?:ed)?|skip(?:ped)?|remember)\b"),
-            (r"stop(?:ping)?|sudden|withdraw", r"\b(stop(?:ped)?|sudden(?:ly)?|withdrawal)\b"),
-            (r"driv(?:e|ing)|drows|sleep", r"\b(driv(?:e|ing)|drows(?:y|iness)|sleep(?:y|iness)|alert)\b"),
-            (r"pregnan", r"\b(pregnan(?:t|cy)|fetus|unborn)\b"),
-            (r"breastfeed|lactat|nursing", r"\b(breastfeed(?:ing)?|nursing|milk)\b"),
-            (r"kidney|liver|renal|hepatic", r"\b(kidney|liver|renal|hepatic)\b"),
-            (r"food|meal|empty\s+stomach|before|after|time\s+of\s+the\s+day|bedtime|morning|evening|night",
-             r"\b(food|meal|meals|empty stomach|before|after|bedtime|morning|evening|daily)\b"),
-            (r"how\s+does|mechanism|work|help", r"\b(work(?:s)? by|blocking|inhibiting|helps?\s+to|happens?\s+when|acid|crystal|enzyme|level|levels)\b"),
-        ]
+        if not use_txt:
+            use_txt = self._clean_clinical_use(desc)
 
-        matched_sents: List[str] = []
-        for q_pat, s_pat in cue_patterns:
-            if re.search(q_pat, q_low):
-                matched_sents.extend(
-                    sent for sent in sentences if re.search(s_pat, sent, flags=re.IGNORECASE)
-                )
-
-        if not matched_sents and sub_intent == "FOOD_AND_TIMING":
-            matched_sents = [
-                sent for sent in sentences
-                if re.search(r"\b(food|meal|empty stomach|bedtime|missed|taken with)\b", sent, flags=re.IGNORECASE)
-            ]
-        elif not matched_sents and sub_intent == "PRECAUTIONS_AND_WARNINGS":
-            matched_sents = [
-                sent for sent in sentences
-                if re.search(r"\b(pregnan|breastfeed|kidney|liver|alcohol|doctor)\b", sent, flags=re.IGNORECASE)
-            ]
-
-        if matched_sents:
-            # Deduplicate while preserving order
-            uniq = list(dict.fromkeys(matched_sents))
-            use_txt = " ".join(uniq[:4])
-        else:
-            # Default concise lead summary
-            s = desc
-            s = re.sub(
-                r"^.*?\b(?:is\s+(?:a\s+)?(?:prescription\s+|combination\s+)?(?:medicine|medication|tablet|capsule|syrup|injection)\s+(?:primarily\s+|mainly\s+)?used\s+(?:to|for|in)\b)",
-                "Used to",
-                s,
-                count=1,
-                flags=re.IGNORECASE,
-            )
-            s = re.sub(r"^Used to\s+to\b", "Used to", s, flags=re.IGNORECASE)
-            s = re.sub(r"^Used to\s+for\b", "Used for", s, flags=re.IGNORECASE)
-            if len(s) > 260:
-                cut = s[:260]
-                dot = cut.rfind(".")
-                s = cut[: dot + 1] if dot > 60 else cut.rsplit(" ", 1)[0] + "..."
-            use_txt = s
-
-        if di and (sub_intent == "DRUG_INTERACTIONS" or "interact" in q_low or " with " in q_low):
+        if di and (sub_intent == "DRUG_INTERACTIONS" or "interact" in q_low):
             use_txt = f"{use_txt} Interactions: {di}".strip()
 
-        return use_txt[:480], se[:220]
+        return use_txt[:520], se[:220]
 
     @staticmethod
     def _clean_clinical_use(desc: str, max_chars: int = 240) -> str:
-        """Strip unrelated brand prefixes from salt descriptions and trim at sentence boundary."""
         s = re.sub(r"\s+", " ", (desc or "").strip())
         s = re.sub(
             r"^.*?\b(?:is\s+(?:a\s+)?(?:prescription\s+|combination\s+)?(?:medicine|medication|tablet|capsule|syrup|injection)\s+(?:primarily\s+|mainly\s+)?used\s+(?:to|for|in)\b)",
@@ -965,8 +882,8 @@ class PgTrgmMedicineService:
 
         return "\n\n".join(blocks)
 
-    @staticmethod
     def _build_patient_summary(
+        self,
         matched_items: List[Dict[str, Any]],
         clinical_items: List[Dict[str, Any]],
         safety_warnings: List[str],
@@ -980,7 +897,7 @@ class PgTrgmMedicineService:
             lines = [f"{idx}. {m['brand_name']} ({m['raw_composition']})"]
             ci = item.get("clinical_info")
             if ci:
-                use_txt, se_txt = PgTrgmMedicineService._extract_targeted_section(
+                use_txt, se_txt = self._extract_targeted_section(
                     ci, sub_intent=sub_intent, query=query, target_brand=m["brand_name"]
                 )
                 if use_txt:
@@ -1005,7 +922,7 @@ class PgTrgmMedicineService:
 
         if not sections and clinical_items:
             for idx, c in enumerate(clinical_items[:3], start=1):
-                use_txt = PgTrgmMedicineService._clean_clinical_use(str(c.get("medicine_desc", "")))
+                use_txt = self._clean_clinical_use(str(c.get("medicine_desc", "")))
                 sections.append(f"{idx}. {c.get('canonical_salt_name', '')}\n   Use: {use_txt}")
 
         if not sections:
@@ -1033,7 +950,6 @@ class PgTrgmMedicineService:
         lon: Optional[float] = None,
         use_llm: bool = False,
     ) -> Dict[str, Any]:
-        """Unified H4 Option-2 handler: Pure PostgreSQL pg_trgm + bge-small sub-router + Qdrant + Guardrails."""
         sub_intent, sub_conf = self.classify_h4_sub_intent(query)
         clauses = await self.split_medicine_clauses(session, query)
         extracted_entities = [c[0] for c in clauses]
@@ -1071,17 +987,10 @@ class PgTrgmMedicineService:
                 "clinical_info": clinical[0] if clinical else None,
             })
 
-        # Semantic Qdrant lookup ONLY for explicit symptom/condition queries with 0 brand hits
-        is_condition_query = bool(
-            re.search(
-                r"\b(?:for|treat|treating|relief\s+from|cure)\s+(?:fever|pain|cold|cough|acidity|gas|headache|allergy|infection|diabetes|bp|pressure|vomiting|diarrhea)\b",
-                query,
-                flags=re.IGNORECASE,
-            )
-        )
-        if not matched_items and is_condition_query:
+        # Semantic Qdrant fallback when no brand/salt matched
+        if not matched_items and sub_intent in ("USES_AND_MECHANISM", "GENERIC_SUBSTITUTE", "SIDE_EFFECTS"):
             fallback_triggered = True
-            semantic_hits = self.get_salt_clinical_info(semantic_query=query, limit=3, min_score=0.55)
+            semantic_hits = self.get_salt_clinical_info(semantic_query=query, limit=3, min_score=0.68)
             clinical_items.extend(semantic_hits)
 
         safety_warnings = self.build_safety_warnings(
