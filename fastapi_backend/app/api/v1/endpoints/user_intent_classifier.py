@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import Dict, Any
 
+from app.core.config import settings
 from app.db.session import get_session
 from app.schemas.user_intent_classifier import (
     IntentRequest, IntentResponse, IntentEnum, ExtractedSlots
@@ -15,6 +16,7 @@ from app.services.healthcare_schemes_service import HealthCareSchemesService
 from app.services.govt_healthcare_facility_service import GovtHealthcareFacilityService
 from app.services.jan_aushadhi_kendra_service import jan_aushadhi_kendra_service
 from app.services.geo_pharma_service import geo_pharma_service
+from app.services.pg_trgm_medicine_service import pg_trgm_medicine_service
 from app.services.facility_subrouter_service import facility_subrouter_service
 from app.services.translation_service import translation_service as shared_translation_service
 from app.utils.language import detect_indic_language, INDIC_LANGUAGE_TAGS
@@ -100,6 +102,17 @@ async def classify_and_route_user_intent(
             extracted_slots.pincode = user_context.pincode
 
     intent, confidence, method = laya_service.classify_intent(classification_text, trace_id=trace_id)
+
+    # Promote bare 1-3 word medicine queries (e.g. "Combiflam", "Pan D") from OUT_OF_SCOPE_GENERAL
+    if (
+        settings.H4_SEARCH_BACKEND == "pg_trgm"
+        and intent in [IntentEnum.OUT_OF_SCOPE_GENERAL, IntentEnum.GREETING_CONVERSATIONAL]
+        and len(classification_text.split()) <= 3
+        and await pg_trgm_medicine_service.probe_bare_medicine_name(db, classification_text)
+    ):
+        intent = IntentEnum.MEDICINE_GENERIC_SEARCH
+        confidence = max(confidence, 0.85)
+        method = "LAYA_POSTGRES_BRAND_PROMOTED"
 
     logger.info(f"Query: '{query}' -> Intent: {intent} (Confidence: {confidence}, Method: {method})")
 
@@ -212,7 +225,8 @@ async def classify_and_route_user_intent(
             state_val = extracted_slots.state or (user_context.state if user_context else None)
             dist_val = extracted_slots.district or (user_context.district if user_context else None)
             pin_val = extracted_slots.pincode or (user_context.pincode if user_context else None)
-            response_data = await geo_pharma_service.handle_medicine_generic_search(
+            h4_svc = pg_trgm_medicine_service if settings.H4_SEARCH_BACKEND == "pg_trgm" else geo_pharma_service
+            response_data = await h4_svc.handle_medicine_generic_search(
                 session=db,
                 query=classification_text,
                 state=state_val,

@@ -128,6 +128,11 @@ class LayaService:
                 return intent_enum, score_val, method_str
 
             facility_regex = r" (hospital|clinic|phc|chc|dispensary|doctor|specialist|ambulance|nearest|near me) "
+            medicine_regex = (
+                r"\b(tablet|tablets|capsule|capsules|syrup|suspension|drops|ointment|"
+                r"cream|inhaler|injection|mg|mcg|side\s+effects?|interact(?:s|ion)?|"
+                r"generic|substitute|jan\s+aushadhi)\b"
+            )
 
             if self._is_loaded and self._session and self._tokenizer:
                 try:
@@ -148,6 +153,10 @@ class LayaService:
 
                     if max_score < 0.60 and re.search(facility_regex, lower_text):
                         best_intent = IntentEnum.FACILITY_LOCATOR
+                        max_score = 0.90
+                        method = "LAYA_HYBRID_REFINED"
+                    elif max_score < 0.60 and re.search(medicine_regex, lower_text):
+                        best_intent = IntentEnum.MEDICINE_GENERIC_SEARCH
                         max_score = 0.90
                         method = "LAYA_HYBRID_REFINED"
 

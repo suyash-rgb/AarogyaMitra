@@ -5,10 +5,18 @@ from typing import Optional
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.db.session import get_session
 from app.services.geo_pharma_service import geo_pharma_service
+from app.services.pg_trgm_medicine_service import pg_trgm_medicine_service
 
 router = APIRouter(tags=["Medicines & Generic Pharmacies"])
+
+
+def _get_h4_service():
+    if settings.H4_SEARCH_BACKEND == "pg_trgm":
+        return pg_trgm_medicine_service
+    return geo_pharma_service
 
 
 @router.get("/medicines/search", summary="Search Branded Medicines, Generic Substitutes & Clinical Info")
@@ -22,7 +30,7 @@ async def search_medicines(
     use_llm: bool = Query(False, description="Synthesize natural-language answer via Qwen3.5-2B"),
     db: AsyncSession = Depends(get_session),
 ):
-    return await geo_pharma_service.handle_medicine_generic_search(
+    return await _get_h4_service().handle_medicine_generic_search(
         session=db,
         query=q,
         state=state,

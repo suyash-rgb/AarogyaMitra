@@ -33,6 +33,9 @@ class Settings(BaseSettings):
     CONTEXT_INACTIVITY_TTL_SECONDS: int
     CONTEXT_MAX_CHARS: int
  
+    # H4 Medicine Search Backend ("baseline" | "pg_trgm" | "gliner")
+    H4_SEARCH_BACKEND: str = "pg_trgm"
+
     # Admin Authentication (Password + TOTP 2FA + HttpOnly Sessions)
     ADMIN_PASSWORD_HASH: Optional[str] = None
     ADMIN_TOTP_SECRET: Optional[str] = None

@@ -37,10 +37,20 @@ def client():
     with TestClient(app) as c:
         yield c
     if _BENCH_TELEMETRY:
+        import os
+        try:
+            import psutil
+            rss_mb = psutil.Process(os.getpid()).memory_info().rss / (1024 * 1024)
+        except Exception:
+            rss_mb = 0.0
         lats = sorted(x["latency_ms"] for x in _BENCH_TELEMETRY)
         p50 = lats[len(lats) // 2]
         p95 = lats[min(len(lats) - 1, int(len(lats) * 0.95))]
-        print(f"\n[H4 BENCHMARK TELEMETRY] queries={len(lats)} | p50={p50:.1f}ms | p95={p95:.1f}ms")
+        fallbacks = sum(1 for x in _BENCH_TELEMETRY if x.get("fallback_triggered"))
+        print(
+            f"\n[H4 BENCHMARK TELEMETRY] queries={len(lats)} | p50={p50:.1f}ms | "
+            f"p95={p95:.1f}ms | fallbacks={fallbacks} | process_rss={rss_mb:.1f}MB"
+        )
 
 
 def _classify(client: TestClient, query: str, pincode: str = "452001"):
@@ -60,6 +70,8 @@ def _classify(client: TestClient, query: str, pincode: str = "452001"):
     _BENCH_TELEMETRY.append({
         "query": query,
         "intent": body.get("intent"),
+        "sub_intent": rd.get("sub_intent"),
+        "fallback_triggered": rd.get("fallback_triggered"),
         "entities": rd.get("extracted_entities"),
         "latency_ms": dt_ms,
     })
