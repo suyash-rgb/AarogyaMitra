@@ -4,11 +4,16 @@ from typing import Optional
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.v1.endpoints.admin_auth import require_admin_session
 from app.db.session import get_session
 from app.schemas.evaluation import EvalScoreRequest, EvalSampleResult, RunSuiteRequest
 from app.services.evaluation_service import GOLDEN_SUITE, evaluation_service
 
-router = APIRouter(prefix="/evaluations", tags=["Evaluation Metrics"])
+router = APIRouter(
+    prefix="/evaluations",
+    tags=["Evaluation Metrics"],
+    dependencies=[Depends(require_admin_session)],
+)
 
 
 @router.get("/summary")

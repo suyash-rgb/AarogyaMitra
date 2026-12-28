@@ -25,6 +25,7 @@ from app.api.v1.endpoints.llm import router as llm_router
 from app.api.v1.endpoints.conversations import router as conversations_router
 from app.api.v1.endpoints.observability import router as observability_router
 from app.api.v1.endpoints.evaluations import router as evaluations_router
+from app.api.v1.endpoints.admin_auth import router as admin_auth_router
 
 # Configure basic logging
 logging.basicConfig(level=logging.INFO)
@@ -95,6 +96,7 @@ app.include_router(llm_router, prefix="/api/v1")
 app.include_router(conversations_router, prefix="/api/v1")
 app.include_router(observability_router, prefix="/api/v1")
 app.include_router(evaluations_router, prefix="/api/v1")
+app.include_router(admin_auth_router, prefix="/api/v1")
 
 # Define session type alias
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
