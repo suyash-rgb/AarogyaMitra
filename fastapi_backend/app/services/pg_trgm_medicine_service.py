@@ -114,6 +114,17 @@ H4_SUB_INTENT_PROTOTYPES: Dict[str, List[str]] = {
 }
 
 
+SUB_INTENT_TO_SECTIONS: Dict[str, List[str]] = {
+    "USES_AND_MECHANISM": ["uses_overview", "mechanism_of_action"],
+    "GENERIC_SUBSTITUTE": ["uses_overview"],
+    "FOOD_AND_TIMING": ["dosage_food_timing"],
+    "SIDE_EFFECTS": ["side_effects", "precautions_pregnancy_organ"],
+    "DRUG_INTERACTIONS": ["drug_interactions"],
+    "PRECAUTIONS_AND_WARNINGS": ["precautions_pregnancy_organ"],
+    "AVAILABILITY": ["uses_overview"],
+}
+
+
 def _haversine_meters(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     r = 6371000.0
     phi1, phi2 = math.radians(lat1), math.radians(lat2)
@@ -158,11 +169,11 @@ class PgTrgmMedicineService:
             self._sub_intent_centroids = centroids
         return self._sub_intent_centroids
 
-    def classify_h4_sub_intent(self, query: str) -> Tuple[str, float]:
-        """<15 ms bge-small cosine sub-router over normalized H4 goal centroids."""
+    def classify_h4_sub_intent(self, query: str) -> Tuple[str, float, Optional[List[float]]]:
+        """<15 ms bge-small cosine sub-router over normalized H4 goal centroids (returns query vec)."""
         q = (query or "").strip()
         if not q:
-            return "USES_AND_MECHANISM", 0.0
+            return "USES_AND_MECHANISM", 0.0, None
         centroids = self._ensure_sub_router_centroids()
         q_vec = np.array(list(self._get_embed_model().embed([q]))[0], dtype=np.float32)
         q_norm = np.linalg.norm(q_vec)
@@ -175,7 +186,7 @@ class PgTrgmMedicineService:
             if score > best_score:
                 best_score = score
                 best_label = label
-        return best_label, round(best_score, 4)
+        return best_label, round(best_score, 4), q_vec.tolist()
 
     @staticmethod
     def _normalize_query_text(query: str) -> str:
@@ -529,7 +540,9 @@ class PgTrgmMedicineService:
         self,
         canonical_salt_key: Optional[str] = None,
         semantic_query: Optional[str] = None,
-        limit: int = 3,
+        query_vector: Optional[List[float]] = None,
+        section_types: Optional[List[str]] = None,
+        limit: int = 2,
         min_score: float = 0.50,
     ) -> List[Dict[str, Any]]:
         client = self._get_qdrant()
@@ -539,23 +552,59 @@ class PgTrgmMedicineService:
         results: List[Dict[str, Any]] = []
         try:
             if canonical_salt_key:
-                points, _ = client.scroll(
-                    collection_name="medicines_kb",
-                    scroll_filter=qmodels.Filter(
-                        must=[
-                            qmodels.FieldCondition(
-                                key="metadata.canonical_salt_key",
-                                match=qmodels.MatchValue(value=canonical_salt_key),
-                            )
-                        ]
-                    ),
-                    limit=1,
-                    with_payload=True,
-                )
-                for pt in points:
-                    results.append((pt.payload or {}).get("metadata", {}))
-            elif semantic_query:
-                emb = list(self._get_embed_model().embed([semantic_query]))[0].tolist()
+                must_conds = [
+                    qmodels.FieldCondition(
+                        key="metadata.canonical_salt_key",
+                        match=qmodels.MatchValue(value=canonical_salt_key),
+                    )
+                ]
+                sec_conds = list(must_conds)
+                if section_types:
+                    sec_conds.append(
+                        qmodels.FieldCondition(
+                            key="metadata.section_type",
+                            match=qmodels.MatchAny(any=section_types),
+                        )
+                    )
+                pts = []
+                if query_vector is not None or semantic_query:
+                    emb = query_vector or list(self._get_embed_model().embed([semantic_query]))[0].tolist()
+                    pts = client.query_points(
+                        collection_name="medicines_kb",
+                        query=emb,
+                        query_filter=qmodels.Filter(must=sec_conds),
+                        limit=limit,
+                        with_payload=True,
+                    ).points
+                    if not pts and section_types:
+                        pts = client.query_points(
+                            collection_name="medicines_kb",
+                            query=emb,
+                            query_filter=qmodels.Filter(must=must_conds),
+                            limit=limit,
+                            with_payload=True,
+                        ).points
+                else:
+                    pts, _ = client.scroll(
+                        collection_name="medicines_kb",
+                        scroll_filter=qmodels.Filter(must=sec_conds),
+                        limit=limit,
+                        with_payload=True,
+                    )
+                if pts:
+                    # Merge top-k pre-embedded section chunks into one clean salt metadata view
+                    base_meta = dict((pts[0].payload or {}).get("metadata", {}))
+                    sec_texts = []
+                    for pt in pts:
+                        m = (pt.payload or {}).get("metadata", {})
+                        txt = m.get("section_text") or (pt.payload or {}).get("text", "")
+                        if txt and txt not in sec_texts:
+                            sec_texts.append(txt)
+                    if sec_texts:
+                        base_meta["section_text"] = " ".join(sec_texts)
+                    results.append(base_meta)
+            elif semantic_query or query_vector is not None:
+                emb = query_vector or list(self._get_embed_model().embed([semantic_query]))[0].tolist()
                 resp = client.query_points(
                     collection_name="medicines_kb",
                     query=emb,
@@ -785,36 +834,20 @@ class PgTrgmMedicineService:
         query: str,
         target_brand: Optional[str] = None,
     ) -> Tuple[str, str]:
-        """Rank monograph sentences purely via bge-small cosine similarity against the query (no regex cues)."""
-        desc = self._scrub_sibling_brands(str(clinical_info.get("medicine_desc") or ""), target_brand)
+        """Format pre-embedded Qdrant section chunks directly (0 ms live embedding)."""
+        raw_sec = str(clinical_info.get("section_text") or clinical_info.get("medicine_desc") or "")
+        use_txt = self._scrub_sibling_brands(raw_sec, target_brand)
         se = self._scrub_sibling_brands(str(clinical_info.get("side_effects") or ""), target_brand)
         di = self._scrub_sibling_brands(str(clinical_info.get("drug_interactions") or ""), target_brand)
         q_low = (query or "").lower()
 
-        sentences = [sent.strip() for sent in re.split(r"(?<=[.!?])\s+", desc) if len(sent.strip()) > 12]
-        use_txt = ""
-        if sentences and query.strip():
-            model = self._get_embed_model()
-            vecs = np.array(list(model.embed([query.strip()] + sentences)), dtype=np.float32)
-            norms = np.linalg.norm(vecs, axis=1, keepdims=True)
-            norms[norms == 0] = 1.0
-            vecs = vecs / norms
-            q_vec = vecs[0]
-            s_vecs = vecs[1:]
-            scores = s_vecs @ q_vec
-            top_indices = np.argsort(scores)[::-1][:3]
-            # Preserve natural reading order of the top-3 highest-scoring sentences
-            selected = [sentences[i] for i in sorted(top_indices) if float(scores[i]) >= 0.45]
-            if selected:
-                use_txt = " ".join(selected)
-
         if not use_txt:
-            use_txt = self._clean_clinical_use(desc)
+            use_txt = self._clean_clinical_use(str(clinical_info.get("medicine_desc") or ""))
 
-        if di and (sub_intent == "DRUG_INTERACTIONS" or "interact" in q_low):
+        if di and (sub_intent == "DRUG_INTERACTIONS" or "interact" in q_low) and di.lower() not in use_txt.lower():
             use_txt = f"{use_txt} Interactions: {di}".strip()
 
-        return use_txt[:520], se[:220]
+        return use_txt[:700], se[:220]
 
     @staticmethod
     def _clean_clinical_use(desc: str, max_chars: int = 240) -> str:
@@ -950,7 +983,7 @@ class PgTrgmMedicineService:
         lon: Optional[float] = None,
         use_llm: bool = False,
     ) -> Dict[str, Any]:
-        sub_intent, sub_conf = self.classify_h4_sub_intent(query)
+        sub_intent, sub_conf, q_vec = self.classify_h4_sub_intent(query)
         clauses = await self.split_medicine_clauses(session, query)
         extracted_entities = [c[0] for c in clauses]
 
@@ -972,11 +1005,22 @@ class PgTrgmMedicineService:
             )
             clinical = []
             if salt_key not in seen_salts:
-                clinical = self.get_salt_clinical_info(canonical_salt_key=salt_key)
+                target_sections = SUB_INTENT_TO_SECTIONS.get(sub_intent)
+                clinical = self.get_salt_clinical_info(
+                    canonical_salt_key=salt_key,
+                    query_vector=q_vec,
+                    section_types=target_sections,
+                    limit=2,
+                )
                 if not clinical:
                     cleaned_salt = re.sub(r"^(?:pvt[_\s]*ltd|pvt|ltd)[_\s]*", "", salt_key)
                     if cleaned_salt and cleaned_salt != salt_key:
-                        clinical = self.get_salt_clinical_info(canonical_salt_key=cleaned_salt)
+                        clinical = self.get_salt_clinical_info(
+                            canonical_salt_key=cleaned_salt,
+                            query_vector=q_vec,
+                            section_types=target_sections,
+                            limit=2,
+                        )
                 clinical_items.extend(clinical)
                 seen_salts.add(salt_key)
 
@@ -987,10 +1031,12 @@ class PgTrgmMedicineService:
                 "clinical_info": clinical[0] if clinical else None,
             })
 
-        # Semantic Qdrant fallback when no brand/salt matched
-        if not matched_items and sub_intent in ("USES_AND_MECHANISM", "GENERIC_SUBSTITUTE", "SIDE_EFFECTS"):
+        # Semantic Qdrant fallback ONLY when no brand/salt entity was extracted
+        if not matched_items and not extracted_entities and sub_intent in ("USES_AND_MECHANISM", "GENERIC_SUBSTITUTE", "SIDE_EFFECTS"):
             fallback_triggered = True
-            semantic_hits = self.get_salt_clinical_info(semantic_query=query, limit=3, min_score=0.68)
+            semantic_hits = self.get_salt_clinical_info(
+                semantic_query=query, query_vector=q_vec, limit=3, min_score=0.68
+            )
             clinical_items.extend(semantic_hits)
 
         safety_warnings = self.build_safety_warnings(
