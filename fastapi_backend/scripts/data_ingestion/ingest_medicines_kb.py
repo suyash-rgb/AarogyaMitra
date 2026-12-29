@@ -1,4 +1,4 @@
-"""Ingest unified_salts_kb.jsonl (11,385 unique salts) into Qdrant 'medicines_kb'."""
+"""Ingest unified_salts_kb_chunked.jsonl (section-chunked salts) into Qdrant 'medicines_kb'."""
 
 import json
 import sys
@@ -12,7 +12,10 @@ from qdrant_client.http import models
 BACKEND_DIR = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(BACKEND_DIR))
 
-JSONL_PATH = BACKEND_DIR / "datasets" / "new_medicine_pipeline" / "unified_salts_kb_clean.jsonl"
+CHUNKED_JSONL_PATH = BACKEND_DIR / "datasets" / "new_medicine_pipeline" / "unified_salts_kb_chunked.jsonl"
+JSONL_PATH = CHUNKED_JSONL_PATH if CHUNKED_JSONL_PATH.exists() else (
+    BACKEND_DIR / "datasets" / "new_medicine_pipeline" / "unified_salts_kb_clean.jsonl"
+)
 QDRANT_STORAGE = BACKEND_DIR / "data" / "qdrant_storage"
 COLLECTION_NAME = "medicines_kb"
 EMBEDDING_MODEL = "BAAI/bge-small-en-v1.5"
@@ -20,6 +23,7 @@ BATCH_SIZE = 128
 
 PAYLOAD_INDEX_FIELDS = [
     ("canonical_salt_key", models.PayloadSchemaType.KEYWORD),
+    ("section_type", models.PayloadSchemaType.KEYWORD),
     ("therapeutic_categories", models.PayloadSchemaType.KEYWORD),
     ("schedule_class", models.PayloadSchemaType.KEYWORD),
     ("is_nlem_essential", models.PayloadSchemaType.BOOL),
@@ -32,7 +36,7 @@ def run_ingestion() -> None:
         raise FileNotFoundError(f"Dataset not found at {JSONL_PATH}")
 
     print(f"[1/4] Loading FastEmbed model ({EMBEDDING_MODEL})...")
-    embed_model = TextEmbedding(model_name=EMBEDDING_MODEL)
+    embed_model = TextEmbedding(model_name=EMBEDDING_MODEL, threads=4)
 
     print(f"[2/4] Initializing Qdrant at {QDRANT_STORAGE}...")
     QDRANT_STORAGE.mkdir(parents=True, exist_ok=True)
@@ -66,28 +70,33 @@ def run_ingestion() -> None:
                 continue
             items.append(json.loads(line))
 
+    # Length-bucket items so short chunks are not padded to the longest chunk in a batch
+    items.sort(key=lambda x: len(x.get("embed_text") or ""))
     total = len(items)
-    print(f"      Loaded {total:,} unique salt records.")
+    print(f"      Loaded {total:,} records (length-bucketed).")
 
     for start in range(0, total, BATCH_SIZE):
         batch = items[start : start + BATCH_SIZE]
         texts = [item.get("embed_text") or item.get("canonical_salt_name") or "" for item in batch]
-        embeddings = list(embed_model.embed(texts))
+        embeddings = list(embed_model.embed(texts, batch_size=BATCH_SIZE))
 
         points = []
         for item, text_val, emb in zip(batch, texts, embeddings):
             salt_key = item["canonical_salt_key"]
+            sec_type = item.get("section_type", "full")
+            chunk_idx = item.get("chunk_index", 0)
             metadata = {k: v for k, v in item.items() if k != "embed_text"}
             points.append(
                 models.PointStruct(
-                    id=str(uuid.uuid5(uuid.NAMESPACE_DNS, f"{COLLECTION_NAME}_{salt_key}")),
+                    id=str(uuid.uuid5(uuid.NAMESPACE_DNS, f"{COLLECTION_NAME}_{salt_key}_{sec_type}_{chunk_idx}")),
                     vector=emb.tolist(),
                     payload={"text": text_val, "metadata": metadata},
                 )
             )
 
         client.upsert(collection_name=COLLECTION_NAME, points=points)
-        print(f"      Upserted {start + len(batch):,}/{total:,} points...", flush=True)
+        if (start // BATCH_SIZE) % 4 == 0 or (start + len(batch)) == total:
+            print(f"      Upserted {start + len(batch):,}/{total:,} points...", flush=True)
 
     info = client.get_collection(COLLECTION_NAME)
     print(f"[4/4] Done! '{COLLECTION_NAME}' points count: {info.points_count:,}")
