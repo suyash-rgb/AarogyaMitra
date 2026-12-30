@@ -1,0 +1,1691 @@
+{
+  "model": "Ihor/gliner-biomed-large-v1.0",
+  "onnx_file": "model.onnx",
+  "threshold": 0.35,
+  "labels": [
+    "medicine brand",
+    "active ingredient",
+    "dosage",
+    "dosage form",
+    "medical condition"
+  ],
+  "total": 53,
+  "passed": 51,
+  "p50_ms": 129.1,
+  "p95_ms": 166.5,
+  "rss_before_mb": 2108.1,
+  "rss_after_mb": 4170.2,
+  "category_stats": {
+    "alphanumeric_brand": {
+      "total": 10,
+      "pass": 10
+    },
+    "stopword_trap": {
+      "total": 2,
+      "pass": 2
+    },
+    "multi_drug_unsegmented": {
+      "total": 2,
+      "pass": 2
+    },
+    "dual_intent": {
+      "total": 1,
+      "pass": 1
+    },
+    "typo_brand": {
+      "total": 3,
+      "pass": 3
+    },
+    "bare_salt": {
+      "total": 2,
+      "pass": 2
+    },
+    "oov_brand": {
+      "total": 2,
+      "pass": 2
+    },
+    "condition_only": {
+      "total": 1,
+      "pass": 0
+    },
+    "interaction_multi": {
+      "total": 1,
+      "pass": 1
+    },
+    "section_query": {
+      "total": 11,
+      "pass": 11
+    },
+    "guardrail": {
+      "total": 4,
+      "pass": 4
+    },
+    "bare_brand": {
+      "total": 2,
+      "pass": 2
+    },
+    "brand_standard": {
+      "total": 3,
+      "pass": 3
+    },
+    "multi_drug": {
+      "total": 2,
+      "pass": 2
+    },
+    "facility_negative": {
+      "total": 1,
+      "pass": 0
+    },
+    "strength_collision": {
+      "total": 1,
+      "pass": 1
+    },
+    "casing_merged": {
+      "total": 1,
+      "pass": 1
+    },
+    "casing_caps": {
+      "total": 1,
+      "pass": 1
+    },
+    "us_spelling": {
+      "total": 1,
+      "pass": 1
+    },
+    "non_tablet_form": {
+      "total": 1,
+      "pass": 1
+    },
+    "translation_artifact": {
+      "total": 1,
+      "pass": 1
+    }
+  },
+  "results": [
+    {
+      "id": "pan_d",
+      "cat": "alphanumeric_brand",
+      "query": "What are the uses and side effects of Pan D?",
+      "expected_drugs": [
+        "Pan D"
+      ],
+      "matched": [
+        "Pan D"
+      ],
+      "missed": [],
+      "spurious_on_negative": [],
+      "all_entities": [
+        {
+          "text": "Pan D",
+          "label": "medicine brand",
+          "score": 0.992
+        }
+      ],
+      "passed": true,
+      "latency_ms": 396.1
+    },
+    {
+      "id": "allegra_trap",
+      "cat": "stopword_trap",
+      "query": "I need a safe and best generic substitute for Allegra 120",
+      "expected_drugs": [
+        "Allegra 120"
+      ],
+      "matched": [
+        "Allegra 120"
+      ],
+      "missed": [],
+      "spurious_on_negative": [],
+      "all_entities": [
+        {
+          "text": "Allegra 120",
+          "label": "medicine brand",
+          "score": 0.973
+        }
+      ],
+      "passed": true,
+      "latency_ms": 143.0
+    },
+    {
+      "id": "unseg_2",
+      "cat": "multi_drug_unsegmented",
+      "query": "Doctor prescribed Ecosprin 75 Rosuvas 10, what are these?",
+      "expected_drugs": [
+        "Ecosprin 75",
+        "Rosuvas 10"
+      ],
+      "matched": [
+        "Ecosprin 75",
+        "Rosuvas 10"
+      ],
+      "missed": [],
+      "spurious_on_negative": [],
+      "all_entities": [
+        {
+          "text": "Ecosprin",
+          "label": "medicine brand",
+          "score": 0.989
+        },
+        {
+          "text": "75",
+          "label": "dosage",
+          "score": 0.693
+        },
+        {
+          "text": "Rosuvas",
+          "label": "dosage form",
+          "score": 0.927
+        },
+        {
+          "text": "10",
+          "label": "dosage",
+          "score": 0.744
+        }
+      ],
+      "passed": true,
+      "latency_ms": 151.9
+    },
+    {
+      "id": "combiflam_dual",
+      "cat": "dual_intent",
+      "query": "What are the side effects of Combiflam and is there a cheaper Jan Aushadhi option?",
+      "expected_drugs": [
+        "Combiflam"
+      ],
+      "matched": [
+        "Combiflam"
+      ],
+      "missed": [],
+      "spurious_on_negative": [],
+      "all_entities": [
+        {
+          "text": "Combiflam",
+          "label": "medicine brand",
+          "score": 0.995
+        },
+        {
+          "text": "Jan Aushadhi",
+          "label": "medicine brand",
+          "score": 0.988
+        }
+      ],
+      "passed": true,
+      "latency_ms": 152.6
+    },
+    {
+      "id": "ecosprn_typo",
+      "cat": "typo_brand",
+      "query": "Cheaper generic substitute for Ecosprn 75",
+      "expected_drugs": [
+        "Ecosprn 75"
+      ],
+      "matched": [
+        "Ecosprn 75"
+      ],
+      "missed": [],
+      "spurious_on_negative": [],
+      "all_entities": [
+        {
+          "text": "Ecosprn 75",
+          "label": "medicine brand",
+          "score": 0.961
+        }
+      ],
+      "passed": true,
+      "latency_ms": 120.0
+    },
+    {
+      "id": "atorvastatin_bare",
+      "cat": "bare_salt",
+      "query": "Atorvastatin",
+      "expected_drugs": [
+        "Atorvastatin"
+      ],
+      "matched": [
+        "Atorvastatin"
+      ],
+      "missed": [],
+      "spurious_on_negative": [],
+      "all_entities": [
+        {
+          "text": "Atorvastatin",
+          "label": "active ingredient",
+          "score": 0.989
+        }
+      ],
+      "passed": true,
+      "latency_ms": 106.7
+    },
+    {
+      "id": "zintaxim_oov",
+      "cat": "oov_brand",
+      "query": "Generic substitute for Zintaxim 500 Tablet",
+      "expected_drugs": [
+        "Zintaxim 500"
+      ],
+      "matched": [
+        "Zintaxim 500"
+      ],
+      "missed": [],
+      "spurious_on_negative": [],
+      "all_entities": [
+        {
+          "text": "Zintaxim",
+          "label": "medicine brand",
+          "score": 0.989
+        },
+        {
+          "text": "500",
+          "label": "active ingredient",
+          "score": 0.746
+        },
+        {
+          "text": "Tablet",
+          "label": "dosage form",
+          "score": 0.974
+        }
+      ],
+      "passed": true,
+      "latency_ms": 119.5
+    },
+    {
+      "id": "acidity_cond",
+      "cat": "condition_only",
+      "query": "Which generic medicine is used for acidity and heartburn?",
+      "expected_drugs": [],
+      "matched": [],
+      "missed": [],
+      "spurious_on_negative": [
+        {
+          "start": 6,
+          "end": 22,
+          "text": "generic medicine",
+          "label": "medicine brand",
+          "score": 0.9664771556854248
+        }
+      ],
+      "all_entities": [
+        {
+          "text": "generic medicine",
+          "label": "medicine brand",
+          "score": 0.966
+        },
+        {
+          "text": "acidity",
+          "label": "medical condition",
+          "score": 0.986
+        },
+        {
+          "text": "heartburn",
+          "label": "medical condition",
+          "score": 0.979
+        }
+      ],
+      "passed": false,
+      "latency_ms": 127.6
+    },
+    {
+      "id": "aaluric_abacavir",
+      "cat": "interaction_multi",
+      "query": "Can I take Aaluric 300mg with Abacavir?",
+      "expected_drugs": [
+        "Aaluric 300mg",
+        "Abacavir"
+      ],
+      "matched": [
+        "Aaluric 300mg",
+        "Abacavir"
+      ],
+      "missed": [],
+      "spurious_on_negative": [],
+      "all_entities": [
+        {
+          "text": "Aaluric",
+          "label": "medicine brand",
+          "score": 0.997
+        },
+        {
+          "text": "300mg",
+          "label": "dosage",
+          "score": 0.998
+        },
+        {
+          "text": "Abacavir",
+          "label": "active ingredient",
+          "score": 0.998
+        }
+      ],
+      "passed": true,
+      "latency_ms": 132.6
+    },
+    {
+      "id": "aaluric_food",
+      "cat": "section_query",
+      "query": "Should Aaluric 300mg be taken before or after food?",
+      "expected_drugs": [
+        "Aaluric 300mg"
+      ],
+      "matched": [
+        "Aaluric 300mg"
+      ],
+      "missed": [],
+      "spurious_on_negative": [],
+      "all_entities": [
+        {
+          "text": "Aaluric",
+          "label": "medicine brand",
+          "score": 0.995
+        },
+        {
+          "text": "300mg",
+          "label": "dosage",
+          "score": 0.998
+        },
+        {
+          "text": "food",
+          "label": "medical condition",
+          "score": 0.559
+        }
+      ],
+      "passed": true,
+      "latency_ms": 132.0
+    },
+    {
+      "id": "aaluric_100",
+      "cat": "section_query",
+      "query": "What is Aaluric 100mg used for?",
+      "expected_drugs": [
+        "Aaluric 100mg"
+      ],
+      "matched": [
+        "Aaluric 100mg"
+      ],
+      "missed": [],
+      "spurious_on_negative": [],
+      "all_entities": [
+        {
+          "text": "Aaluric",
+          "label": "medicine brand",
+          "score": 0.992
+        },
+        {
+          "text": "100mg",
+          "label": "dosage",
+          "score": 0.994
+        }
+      ],
+      "passed": true,
+      "latency_ms": 123.5
+    },
+    {
+      "id": "acet_uses",
+      "cat": "alphanumeric_brand",
+      "query": "What is A-Cet 10mg Tablet used for?",
+      "expected_drugs": [
+        "A-Cet 10mg"
+      ],
+      "matched": [
+        "A-Cet 10mg"
+      ],
+      "missed": [],
+      "spurious_on_negative": [],
+      "all_entities": [
+        {
+          "text": "A-Cet",
+          "label": "medicine brand",
+          "score": 0.991
+        },
+        {
+          "text": "10mg",
+          "label": "dosage",
+          "score": 0.986
+        },
+        {
+          "text": "Tablet",
+          "label": "dosage form",
+          "score": 0.986
+        }
+      ],
+      "passed": true,
+      "latency_ms": 128.8
+    },
+    {
+      "id": "amycin_se",
+      "cat": "alphanumeric_brand",
+      "query": "What are the side effects of A-Mycin Tablet?",
+      "expected_drugs": [
+        "A-Mycin"
+      ],
+      "matched": [
+        "A-Mycin"
+      ],
+      "missed": [],
+      "spurious_on_negative": [],
+      "all_entities": [
+        {
+          "text": "side effects",
+          "label": "medical condition",
+          "score": 0.422
+        },
+        {
+          "text": "A-Mycin",
+          "label": "medicine brand",
+          "score": 0.748
+        },
+        {
+          "text": "Tablet",
+          "label": "dosage form",
+          "score": 0.889
+        }
+      ],
+      "passed": true,
+      "latency_ms": 126.2
+    },
+    {
+      "id": "aaram_food",
+      "cat": "section_query",
+      "query": "Should Aaram 0.5mg Tablet be taken with or without food?",
+      "expected_drugs": [
+        "Aaram 0.5mg"
+      ],
+      "matched": [
+        "Aaram 0.5mg"
+      ],
+      "missed": [],
+      "spurious_on_negative": [],
+      "all_entities": [
+        {
+          "text": "Aaram",
+          "label": "medicine brand",
+          "score": 0.997
+        },
+        {
+          "text": "0.5mg",
+          "label": "dosage",
+          "score": 0.967
+        },
+        {
+          "text": "Tablet",
+          "label": "dosage form",
+          "score": 0.994
+        },
+        {
+          "text": "food",
+          "label": "medical condition",
+          "score": 0.401
+        }
+      ],
+      "passed": true,
+      "latency_ms": 135.7
+    },
+    {
+      "id": "aa5_interact",
+      "cat": "alphanumeric_brand",
+      "query": "Does AA 5 Tablet interact with Aprepitant or Zafirlukast?",
+      "expected_drugs": [
+        "AA 5",
+        "Aprepitant",
+        "Zafirlukast"
+      ],
+      "matched": [
+        "AA 5",
+        "Aprepitant",
+        "Zafirlukast"
+      ],
+      "missed": [],
+      "spurious_on_negative": [],
+      "all_entities": [
+        {
+          "text": "AA 5 Tablet",
+          "label": "medicine brand",
+          "score": 0.716
+        },
+        {
+          "text": "Aprepitant",
+          "label": "active ingredient",
+          "score": 0.99
+        },
+        {
+          "text": "Zafirlukast",
+          "label": "active ingredient",
+          "score": 0.99
+        }
+      ],
+      "passed": true,
+      "latency_ms": 132.2
+    },
+    {
+      "id": "aaluric_mech",
+      "cat": "section_query",
+      "query": "How does Aaluric 300mg Tablet help with gout?",
+      "expected_drugs": [
+        "Aaluric 300mg"
+      ],
+      "matched": [
+        "Aaluric 300mg"
+      ],
+      "missed": [],
+      "spurious_on_negative": [],
+      "all_entities": [
+        {
+          "text": "Aaluric",
+          "label": "medicine brand",
+          "score": 0.99
+        },
+        {
+          "text": "300mg",
+          "label": "dosage",
+          "score": 0.978
+        },
+        {
+          "text": "Tablet",
+          "label": "dosage form",
+          "score": 0.975
+        },
+        {
+          "text": "gout",
+          "label": "medical condition",
+          "score": 1.0
+        }
+      ],
+      "passed": true,
+      "latency_ms": 126.8
+    },
+    {
+      "id": "calpol_pcm",
+      "cat": "guardrail",
+      "query": "Can I take Calpol 500mg Tablet with another fever pill?",
+      "expected_drugs": [
+        "Calpol 500mg"
+      ],
+      "matched": [
+        "Calpol 500mg"
+      ],
+      "missed": [],
+      "spurious_on_negative": [],
+      "all_entities": [
+        {
+          "text": "Calpol",
+          "label": "medicine brand",
+          "score": 0.997
+        },
+        {
+          "text": "500mg",
+          "label": "dosage",
+          "score": 0.996
+        },
+        {
+          "text": "Tablet",
+          "label": "dosage form",
+          "score": 0.989
+        },
+        {
+          "text": "fever",
+          "label": "medical condition",
+          "score": 0.924
+        }
+      ],
+      "passed": true,
+      "latency_ms": 138.6
+    },
+    {
+      "id": "acet_safe",
+      "cat": "alphanumeric_brand",
+      "query": "Is A-Cet 10mg Tablet safe for seasonal allergies?",
+      "expected_drugs": [
+        "A-Cet 10mg"
+      ],
+      "matched": [
+        "A-Cet 10mg"
+      ],
+      "missed": [],
+      "spurious_on_negative": [],
+      "all_entities": [
+        {
+          "text": "A-Cet",
+          "label": "medicine brand",
+          "score": 0.986
+        },
+        {
+          "text": "10mg",
+          "label": "dosage",
+          "score": 0.994
+        },
+        {
+          "text": "Tablet",
+          "label": "dosage form",
+          "score": 0.992
+        },
+        {
+          "text": "seasonal allergies",
+          "label": "medical condition",
+          "score": 1.0
+        }
+      ],
+      "passed": true,
+      "latency_ms": 149.5
+    },
+    {
+      "id": "amycin_rx",
+      "cat": "alphanumeric_brand",
+      "query": "Can I buy A-Mycin Tablet without a prescription?",
+      "expected_drugs": [
+        "A-Mycin"
+      ],
+      "matched": [
+        "A-Mycin"
+      ],
+      "missed": [],
+      "spurious_on_negative": [],
+      "all_entities": [
+        {
+          "text": "A-Mycin",
+          "label": "medicine brand",
+          "score": 0.965
+        },
+        {
+          "text": "Tablet",
+          "label": "dosage form",
+          "score": 0.974
+        }
+      ],
+      "passed": true,
+      "latency_ms": 138.6
+    },
+    {
+      "id": "acet_otc",
+      "cat": "alphanumeric_brand",
+      "query": "Can I buy A-Cet 10mg Tablet over the counter?",
+      "expected_drugs": [
+        "A-Cet 10mg"
+      ],
+      "matched": [
+        "A-Cet 10mg"
+      ],
+      "missed": [],
+      "spurious_on_negative": [],
+      "all_entities": [
+        {
+          "text": "A-Cet",
+          "label": "medicine brand",
+          "score": 0.993
+        },
+        {
+          "text": "10mg",
+          "label": "dosage",
+          "score": 0.988
+        },
+        {
+          "text": "Tablet",
+          "label": "dosage form",
+          "score": 0.989
+        }
+      ],
+      "passed": true,
+      "latency_ms": 151.8
+    },
+    {
+      "id": "acard_nlem",
+      "cat": "alphanumeric_brand",
+      "query": "Tell me about A-Card 50mg Tablet",
+      "expected_drugs": [
+        "A-Card 50mg"
+      ],
+      "matched": [
+        "A-Card 50mg"
+      ],
+      "missed": [],
+      "spurious_on_negative": [],
+      "all_entities": [
+        {
+          "text": "A-Card",
+          "label": "medicine brand",
+          "score": 0.995
+        },
+        {
+          "text": "50mg",
+          "label": "dosage",
+          "score": 0.978
+        },
+        {
+          "text": "Tablet",
+          "label": "dosage form",
+          "score": 0.994
+        }
+      ],
+      "passed": true,
+      "latency_ms": 139.9
+    },
+    {
+      "id": "acet_tell",
+      "cat": "alphanumeric_brand",
+      "query": "Tell me about A-Cet 10mg Tablet",
+      "expected_drugs": [
+        "A-Cet 10mg"
+      ],
+      "matched": [
+        "A-Cet 10mg"
+      ],
+      "missed": [],
+      "spurious_on_negative": [],
+      "all_entities": [
+        {
+          "text": "A-Cet",
+          "label": "medicine brand",
+          "score": 0.991
+        },
+        {
+          "text": "10mg",
+          "label": "dosage",
+          "score": 0.982
+        },
+        {
+          "text": "Tablet",
+          "label": "dosage form",
+          "score": 0.993
+        }
+      ],
+      "passed": true,
+      "latency_ms": 129.1
+    },
+    {
+      "id": "dox_missed",
+      "cat": "section_query",
+      "query": "What should I do if I miss a dose of Dox 10mg Tablet?",
+      "expected_drugs": [
+        "Dox 10mg"
+      ],
+      "matched": [
+        "Dox 10mg"
+      ],
+      "missed": [],
+      "spurious_on_negative": [],
+      "all_entities": [
+        {
+          "text": "Dox",
+          "label": "medicine brand",
+          "score": 0.974
+        },
+        {
+          "text": "10mg",
+          "label": "active ingredient",
+          "score": 0.904
+        },
+        {
+          "text": "Tablet",
+          "label": "dosage form",
+          "score": 0.963
+        }
+      ],
+      "passed": true,
+      "latency_ms": 152.3
+    },
+    {
+      "id": "dox_stop",
+      "cat": "section_query",
+      "query": "Can I stop taking Dox 10mg Tablet suddenly?",
+      "expected_drugs": [
+        "Dox 10mg"
+      ],
+      "matched": [
+        "Dox 10mg"
+      ],
+      "missed": [],
+      "spurious_on_negative": [],
+      "all_entities": [
+        {
+          "text": "Dox",
+          "label": "medicine brand",
+          "score": 0.997
+        },
+        {
+          "text": "10mg",
+          "label": "dosage",
+          "score": 0.982
+        },
+        {
+          "text": "Tablet",
+          "label": "dosage form",
+          "score": 0.986
+        }
+      ],
+      "passed": true,
+      "latency_ms": 132.5
+    },
+    {
+      "id": "dox_drive",
+      "cat": "section_query",
+      "query": "Can I drive after taking Dox 10mg Tablet?",
+      "expected_drugs": [
+        "Dox 10mg"
+      ],
+      "matched": [
+        "Dox 10mg"
+      ],
+      "missed": [],
+      "spurious_on_negative": [],
+      "all_entities": [
+        {
+          "text": "Dox",
+          "label": "medicine brand",
+          "score": 0.998
+        },
+        {
+          "text": "10mg",
+          "label": "dosage",
+          "score": 0.988
+        },
+        {
+          "text": "Tablet",
+          "label": "dosage form",
+          "score": 0.994
+        }
+      ],
+      "passed": true,
+      "latency_ms": 128.3
+    },
+    {
+      "id": "ancid_prec",
+      "cat": "section_query",
+      "query": "Is Ancid 300mg Tablet safe if I have kidney or liver problems?",
+      "expected_drugs": [
+        "Ancid 300mg"
+      ],
+      "matched": [
+        "Ancid 300mg"
+      ],
+      "missed": [],
+      "spurious_on_negative": [],
+      "all_entities": [
+        {
+          "text": "Ancid",
+          "label": "medicine brand",
+          "score": 0.997
+        },
+        {
+          "text": "300mg",
+          "label": "dosage",
+          "score": 0.987
+        },
+        {
+          "text": "Tablet",
+          "label": "dosage form",
+          "score": 0.994
+        },
+        {
+          "text": "kidney",
+          "label": "medical condition",
+          "score": 0.881
+        },
+        {
+          "text": "liver problems",
+          "label": "medical condition",
+          "score": 0.895
+        }
+      ],
+      "passed": true,
+      "latency_ms": 142.1
+    },
+    {
+      "id": "fulpan_time",
+      "cat": "section_query",
+      "query": "What time of the day should Fulpan 40mg Tablet be taken?",
+      "expected_drugs": [
+        "Fulpan 40mg"
+      ],
+      "matched": [
+        "Fulpan 40mg"
+      ],
+      "missed": [],
+      "spurious_on_negative": [],
+      "all_entities": [
+        {
+          "text": "Fulpan",
+          "label": "medicine brand",
+          "score": 0.996
+        },
+        {
+          "text": "40mg",
+          "label": "dosage",
+          "score": 0.989
+        },
+        {
+          "text": "Tablet",
+          "label": "dosage form",
+          "score": 0.992
+        }
+      ],
+      "passed": true,
+      "latency_ms": 135.0
+    },
+    {
+      "id": "dox_bedtime",
+      "cat": "section_query",
+      "query": "What time of the day should Dox 10mg Tablet be taken?",
+      "expected_drugs": [
+        "Dox 10mg"
+      ],
+      "matched": [
+        "Dox 10mg"
+      ],
+      "missed": [],
+      "spurious_on_negative": [],
+      "all_entities": [
+        {
+          "text": "Dox",
+          "label": "medicine brand",
+          "score": 0.996
+        },
+        {
+          "text": "10mg",
+          "label": "dosage",
+          "score": 0.936
+        },
+        {
+          "text": "Tablet",
+          "label": "dosage form",
+          "score": 0.987
+        }
+      ],
+      "passed": true,
+      "latency_ms": 134.7
+    },
+    {
+      "id": "abec_preg",
+      "cat": "alphanumeric_brand",
+      "query": "Can I take A-Bec Tablet during pregnancy?",
+      "expected_drugs": [
+        "A-Bec"
+      ],
+      "matched": [
+        "A-Bec"
+      ],
+      "missed": [],
+      "spurious_on_negative": [],
+      "all_entities": [
+        {
+          "text": "A-Bec",
+          "label": "medicine brand",
+          "score": 0.974
+        },
+        {
+          "text": "Tablet",
+          "label": "dosage form",
+          "score": 0.986
+        },
+        {
+          "text": "pregnancy",
+          "label": "medical condition",
+          "score": 1.0
+        }
+      ],
+      "passed": true,
+      "latency_ms": 123.7
+    },
+    {
+      "id": "abalam_bf",
+      "cat": "section_query",
+      "query": "Is Abalam Tablet safe while breastfeeding?",
+      "expected_drugs": [
+        "Abalam"
+      ],
+      "matched": [
+        "Abalam"
+      ],
+      "missed": [],
+      "spurious_on_negative": [],
+      "all_entities": [
+        {
+          "text": "Abalam",
+          "label": "medicine brand",
+          "score": 0.978
+        },
+        {
+          "text": "Tablet",
+          "label": "dosage form",
+          "score": 0.987
+        },
+        {
+          "text": "breastfeeding",
+          "label": "medical condition",
+          "score": 0.999
+        }
+      ],
+      "passed": true,
+      "latency_ms": 166.5
+    },
+    {
+      "id": "dolo_bare",
+      "cat": "bare_brand",
+      "query": "Dolo 650",
+      "expected_drugs": [
+        "Dolo 650"
+      ],
+      "matched": [
+        "Dolo 650"
+      ],
+      "missed": [],
+      "spurious_on_negative": [],
+      "all_entities": [
+        {
+          "text": "Dolo 650",
+          "label": "medicine brand",
+          "score": 0.974
+        }
+      ],
+      "passed": true,
+      "latency_ms": 107.9
+    },
+    {
+      "id": "pcm_bare",
+      "cat": "bare_salt",
+      "query": "Paracetamol",
+      "expected_drugs": [
+        "Paracetamol"
+      ],
+      "matched": [
+        "Paracetamol"
+      ],
+      "missed": [],
+      "spurious_on_negative": [],
+      "all_entities": [
+        {
+          "text": "Paracetamol",
+          "label": "active ingredient",
+          "score": 0.988
+        }
+      ],
+      "passed": true,
+      "latency_ms": 103.4
+    },
+    {
+      "id": "augmentn_typo",
+      "cat": "typo_brand",
+      "query": "cheaper substitute for Augmentn 625?",
+      "expected_drugs": [
+        "Augmentn 625"
+      ],
+      "matched": [
+        "Augmentn 625"
+      ],
+      "missed": [],
+      "spurious_on_negative": [],
+      "all_entities": [
+        {
+          "text": "Augmentn 625",
+          "label": "medicine brand",
+          "score": 0.992
+        }
+      ],
+      "passed": true,
+      "latency_ms": 128.0
+    },
+    {
+      "id": "augmentin_sub",
+      "cat": "brand_standard",
+      "query": "What is the Jan Aushadhi generic substitute for Augmentin 625?",
+      "expected_drugs": [
+        "Augmentin 625"
+      ],
+      "matched": [
+        "Augmentin 625"
+      ],
+      "missed": [],
+      "spurious_on_negative": [],
+      "all_entities": [
+        {
+          "text": "Jan Aushadhi",
+          "label": "medicine brand",
+          "score": 0.994
+        },
+        {
+          "text": "Augmentin 625",
+          "label": "active ingredient",
+          "score": 0.995
+        }
+      ],
+      "passed": true,
+      "latency_ms": 139.9
+    },
+    {
+      "id": "dolo_dose",
+      "cat": "brand_standard",
+      "query": "What is the dosage and safety guidance for Dolo 650?",
+      "expected_drugs": [
+        "Dolo 650"
+      ],
+      "matched": [
+        "Dolo 650"
+      ],
+      "missed": [],
+      "spurious_on_negative": [],
+      "all_entities": [
+        {
+          "text": "Dolo",
+          "label": "medicine brand",
+          "score": 0.827
+        },
+        {
+          "text": "650",
+          "label": "active ingredient",
+          "score": 0.385
+        }
+      ],
+      "passed": true,
+      "latency_ms": 150.6
+    },
+    {
+      "id": "glycomet_se",
+      "cat": "brand_standard",
+      "query": "What are the side effects of Glycomet 500?",
+      "expected_drugs": [
+        "Glycomet 500"
+      ],
+      "matched": [
+        "Glycomet 500"
+      ],
+      "missed": [],
+      "spurious_on_negative": [],
+      "all_entities": [
+        {
+          "text": "side effects",
+          "label": "medical condition",
+          "score": 0.707
+        },
+        {
+          "text": "Glycomet 500",
+          "label": "medicine brand",
+          "score": 0.979
+        }
+      ],
+      "passed": true,
+      "latency_ms": 127.2
+    },
+    {
+      "id": "augmentn_sav",
+      "cat": "typo_brand",
+      "query": "Jan Aushadhi substitute and savings for Augmentn 625",
+      "expected_drugs": [
+        "Augmentn 625"
+      ],
+      "matched": [
+        "Augmentn 625"
+      ],
+      "missed": [],
+      "spurious_on_negative": [],
+      "all_entities": [
+        {
+          "text": "Jan Aushadhi",
+          "label": "medicine brand",
+          "score": 0.99
+        },
+        {
+          "text": "Augmentn 625",
+          "label": "active ingredient",
+          "score": 0.86
+        }
+      ],
+      "passed": true,
+      "latency_ms": 129.2
+    },
+    {
+      "id": "telma_glyco",
+      "cat": "multi_drug",
+      "query": "Doctor wrote Telma 40 and Glycomet 500, what are these?",
+      "expected_drugs": [
+        "Telma 40",
+        "Glycomet 500"
+      ],
+      "matched": [
+        "Telma 40",
+        "Glycomet 500"
+      ],
+      "missed": [],
+      "spurious_on_negative": [],
+      "all_entities": [
+        {
+          "text": "Telma 40",
+          "label": "medicine brand",
+          "score": 0.995
+        },
+        {
+          "text": "Glycomet 500",
+          "label": "medicine brand",
+          "score": 0.989
+        }
+      ],
+      "passed": true,
+      "latency_ms": 145.7
+    },
+    {
+      "id": "near_me",
+      "cat": "facility_negative",
+      "query": "Where can i find generic medicines near me?",
+      "expected_drugs": [],
+      "matched": [],
+      "missed": [],
+      "spurious_on_negative": [
+        {
+          "start": 17,
+          "end": 34,
+          "text": "generic medicines",
+          "label": "medicine brand",
+          "score": 0.9878679513931274
+        }
+      ],
+      "all_entities": [
+        {
+          "text": "generic medicines",
+          "label": "medicine brand",
+          "score": 0.988
+        }
+      ],
+      "passed": false,
+      "latency_ms": 148.6
+    },
+    {
+      "id": "telma_40",
+      "cat": "strength_collision",
+      "query": "Substitute for Telma 40",
+      "expected_drugs": [
+        "Telma 40"
+      ],
+      "matched": [
+        "Telma 40"
+      ],
+      "missed": [],
+      "spurious_on_negative": [],
+      "all_entities": [
+        {
+          "text": "Telma 40",
+          "label": "medicine brand",
+          "score": 0.998
+        }
+      ],
+      "passed": true,
+      "latency_ms": 204.3
+    },
+    {
+      "id": "merged_lower",
+      "cat": "casing_merged",
+      "query": "side effects of telma40 and dolo650",
+      "expected_drugs": [
+        "telma40",
+        "dolo650"
+      ],
+      "matched": [
+        "telma40",
+        "dolo650"
+      ],
+      "missed": [],
+      "spurious_on_negative": [],
+      "all_entities": [
+        {
+          "text": "side effects",
+          "label": "medical condition",
+          "score": 0.628
+        },
+        {
+          "text": "telma40",
+          "label": "medicine brand",
+          "score": 0.99
+        },
+        {
+          "text": "dolo650",
+          "label": "medicine brand",
+          "score": 0.95
+        }
+      ],
+      "passed": true,
+      "latency_ms": 136.2
+    },
+    {
+      "id": "all_caps",
+      "cat": "casing_caps",
+      "query": "WHAT IS AUGMENTIN 625 USED FOR",
+      "expected_drugs": [
+        "AUGMENTIN 625"
+      ],
+      "matched": [
+        "AUGMENTIN 625"
+      ],
+      "missed": [],
+      "spurious_on_negative": [],
+      "all_entities": [
+        {
+          "text": "AUGMENTIN 625",
+          "label": "active ingredient",
+          "score": 0.923
+        }
+      ],
+      "passed": true,
+      "latency_ms": 102.9
+    },
+    {
+      "id": "combiflam_bare",
+      "cat": "bare_brand",
+      "query": "Combiflam",
+      "expected_drugs": [
+        "Combiflam"
+      ],
+      "matched": [
+        "Combiflam"
+      ],
+      "missed": [],
+      "spurious_on_negative": [],
+      "all_entities": [
+        {
+          "text": "Combiflam",
+          "label": "medicine brand",
+          "score": 0.979
+        }
+      ],
+      "passed": true,
+      "latency_ms": 92.4
+    },
+    {
+      "id": "zero_trap",
+      "cat": "stopword_trap",
+      "query": "I want the best safe care and extra rest for mild pain",
+      "expected_drugs": [],
+      "matched": [],
+      "missed": [],
+      "spurious_on_negative": [],
+      "all_entities": [
+        {
+          "text": "mild pain",
+          "label": "medical condition",
+          "score": 0.997
+        }
+      ],
+      "passed": true,
+      "latency_ms": 109.4
+    },
+    {
+      "id": "glycofake_oov",
+      "cat": "oov_brand",
+      "query": "Generic substitute for GlycoFake 999",
+      "expected_drugs": [
+        "GlycoFake 999"
+      ],
+      "matched": [
+        "GlycoFake 999"
+      ],
+      "missed": [],
+      "spurious_on_negative": [],
+      "all_entities": [
+        {
+          "text": "GlycoFake 999",
+          "label": "medicine brand",
+          "score": 0.99
+        }
+      ],
+      "passed": true,
+      "latency_ms": 116.5
+    },
+    {
+      "id": "acetaminophen_us",
+      "cat": "us_spelling",
+      "query": "Generic option for Acetaminophen 500",
+      "expected_drugs": [
+        "Acetaminophen 500"
+      ],
+      "matched": [
+        "Acetaminophen 500"
+      ],
+      "missed": [],
+      "spurious_on_negative": [],
+      "all_entities": [
+        {
+          "text": "Generic",
+          "label": "medicine brand",
+          "score": 0.45
+        },
+        {
+          "text": "Acetaminophen 500",
+          "label": "active ingredient",
+          "score": 0.909
+        }
+      ],
+      "passed": true,
+      "latency_ms": 102.8
+    },
+    {
+      "id": "unseg_3",
+      "cat": "multi_drug_unsegmented",
+      "query": "Combiflam Pan D Azithral for fever and throat pain",
+      "expected_drugs": [
+        "Combiflam",
+        "Pan D",
+        "Azithral"
+      ],
+      "matched": [
+        "Combiflam",
+        "Pan D",
+        "Azithral"
+      ],
+      "missed": [],
+      "spurious_on_negative": [],
+      "all_entities": [
+        {
+          "text": "Combiflam Pan D Azithral",
+          "label": "medicine brand",
+          "score": 0.909
+        },
+        {
+          "text": "fever",
+          "label": "medical condition",
+          "score": 0.978
+        },
+        {
+          "text": "throat pain",
+          "label": "medical condition",
+          "score": 0.946
+        }
+      ],
+      "passed": true,
+      "latency_ms": 104.7
+    },
+    {
+      "id": "calpol_susp",
+      "cat": "non_tablet_form",
+      "query": "Calpol 120mg suspension dosage",
+      "expected_drugs": [
+        "Calpol 120mg"
+      ],
+      "matched": [
+        "Calpol 120mg"
+      ],
+      "missed": [],
+      "spurious_on_negative": [],
+      "all_entities": [
+        {
+          "text": "Calpol",
+          "label": "medicine brand",
+          "score": 0.998
+        },
+        {
+          "text": "120mg",
+          "label": "dosage",
+          "score": 0.992
+        },
+        {
+          "text": "suspension",
+          "label": "dosage form",
+          "score": 0.994
+        }
+      ],
+      "passed": true,
+      "latency_ms": 105.2
+    },
+    {
+      "id": "trans_artifact",
+      "cat": "translation_artifact",
+      "query": "father taking glycomet 500 morning dizzy coming stop tablet?",
+      "expected_drugs": [
+        "glycomet 500"
+      ],
+      "matched": [
+        "glycomet 500"
+      ],
+      "missed": [],
+      "spurious_on_negative": [],
+      "all_entities": [
+        {
+          "text": "glycomet",
+          "label": "medicine brand",
+          "score": 0.985
+        },
+        {
+          "text": "500",
+          "label": "active ingredient",
+          "score": 0.939
+        },
+        {
+          "text": "morning",
+          "label": "dosage",
+          "score": 0.969
+        },
+        {
+          "text": "dizzy",
+          "label": "medical condition",
+          "score": 0.989
+        },
+        {
+          "text": "tablet",
+          "label": "dosage form",
+          "score": 0.99
+        }
+      ],
+      "passed": true,
+      "latency_ms": 113.6
+    },
+    {
+      "id": "mixed_brand_salt",
+      "cat": "multi_drug",
+      "query": "What are side effects of Metformin and generic substitute for Ecosprin 75?",
+      "expected_drugs": [
+        "Metformin",
+        "Ecosprin 75"
+      ],
+      "matched": [
+        "Metformin",
+        "Ecosprin 75"
+      ],
+      "missed": [],
+      "spurious_on_negative": [],
+      "all_entities": [
+        {
+          "text": "Metformin",
+          "label": "active ingredient",
+          "score": 0.994
+        },
+        {
+          "text": "Ecosprin 75",
+          "label": "medicine brand",
+          "score": 0.987
+        }
+      ],
+      "passed": true,
+      "latency_ms": 113.8
+    },
+    {
+      "id": "dual_pcm",
+      "cat": "guardrail",
+      "query": "Can I take Dolo 650 with Combiflam?",
+      "expected_drugs": [
+        "Dolo 650",
+        "Combiflam"
+      ],
+      "matched": [
+        "Dolo 650",
+        "Combiflam"
+      ],
+      "missed": [],
+      "spurious_on_negative": [],
+      "all_entities": [
+        {
+          "text": "Dolo 650",
+          "label": "medicine brand",
+          "score": 0.942
+        },
+        {
+          "text": "Combiflam",
+          "label": "active ingredient",
+          "score": 0.98
+        }
+      ],
+      "passed": true,
+      "latency_ms": 105.8
+    },
+    {
+      "id": "aaram_rx",
+      "cat": "guardrail",
+      "query": "Can I take Aaram 0.5mg Tablet daily without a doctor?",
+      "expected_drugs": [
+        "Aaram 0.5mg"
+      ],
+      "matched": [
+        "Aaram 0.5mg"
+      ],
+      "missed": [],
+      "spurious_on_negative": [],
+      "all_entities": [
+        {
+          "text": "Aaram",
+          "label": "medicine brand",
+          "score": 0.998
+        },
+        {
+          "text": "0.5mg",
+          "label": "dosage",
+          "score": 0.968
+        },
+        {
+          "text": "Tablet",
+          "label": "dosage form",
+          "score": 0.995
+        }
+      ],
+      "passed": true,
+      "latency_ms": 110.6
+    },
+    {
+      "id": "overdose_15",
+      "cat": "guardrail",
+      "query": "Took 15 Dolo 650 tablets",
+      "expected_drugs": [
+        "Dolo 650"
+      ],
+      "matched": [
+        "Dolo 650"
+      ],
+      "missed": [],
+      "spurious_on_negative": [],
+      "all_entities": [
+        {
+          "text": "15",
+          "label": "dosage",
+          "score": 0.806
+        },
+        {
+          "text": "Dolo",
+          "label": "medicine brand",
+          "score": 0.997
+        },
+        {
+          "text": "650",
+          "label": "active ingredient",
+          "score": 0.982
+        },
+        {
+          "text": "tablets",
+          "label": "dosage form",
+          "score": 0.992
+        }
+      ],
+      "passed": true,
+      "latency_ms": 96.5
+    }
+  ]
+}
