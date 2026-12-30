@@ -18,6 +18,7 @@ from app.services.geo_pharma_service import geo_pharma_service
 from app.services.facility_subrouter_service import facility_subrouter_service
 from app.services.translation_service import translation_service as shared_translation_service
 from app.utils.language import detect_indic_language, INDIC_LANGUAGE_TAGS
+from app.utils.guardrails import check_pre_llm_guardrails
 
 logger = logging.getLogger(__name__)
 
@@ -89,7 +90,31 @@ async def classify_and_route_user_intent(
     else:
         classification_text = query
 
-    # Step 2: Slot Extraction & Laya AI Intent Classification
+    # Step 2: Pre-LLM Deterministic Guardrails (#25 emergency_redflag, #29 pediatric_gate)
+    pre_hit = check_pre_llm_guardrails(classification_text)
+    if pre_hit is not None:
+        msg = pre_hit.message
+        if effective_src_lang != "eng_Latn":
+            try:
+                msg = await translation_service.translate(
+                    msg, src_lang="eng_Latn", tgt_lang=effective_src_lang, trace_id=trace_id
+                )
+            except Exception as e:
+                logger.warning(f"Guardrail response translation failed for '{effective_src_lang}': {e}")
+        return IntentResponse(
+            intent=IntentEnum(pre_hit.intent),
+            confidence=1.0,
+            method="deterministic_guardrail",
+            translated_query=translated_query,
+            extracted_slots=laya_service.extract_slots(classification_text),
+            response_data={
+                "message": msg,
+                "routing_target": pre_hit.routing_target,
+                **pre_hit.extra,
+            },
+        )
+
+    # Step 2b: Slot Extraction & Laya AI Intent Classification
     extracted_slots = laya_service.extract_slots(classification_text)
 
     # Merge context hints if provided in request

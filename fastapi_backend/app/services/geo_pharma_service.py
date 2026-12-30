@@ -373,28 +373,14 @@ class GeoPharmaService:
         return results
 
     @staticmethod
-    def build_safety_warnings(meds: List[Dict[str, Any]], clinical_items: List[Dict[str, Any]]) -> List[str]:
-        warnings: List[str] = []
-        has_pcm = any(m.get("contains_paracetamol") for m in meds) or any(
-            c.get("contains_paracetamol") for c in clinical_items
-        )
-        schedules = {m.get("schedule_class") for m in meds if m.get("schedule_class")} | {
-            c.get("schedule_class") for c in clinical_items if c.get("schedule_class")
-        }
-        deprecated = any(c.get("nlem_deprecated_warning") for c in clinical_items)
+    def build_safety_warnings(
+        meds: List[Dict[str, Any]],
+        clinical_items: List[Dict[str, Any]],
+        query: str = "",
+    ) -> List[str]:
+        from app.utils.guardrails import evaluate_medicine_guardrails
 
-        if has_pcm:
-            warnings.append(
-                "Contains Paracetamol: Do not combine with other paracetamol-containing medicines to avoid liver toxicity (max adult dose 4,000 mg/day)."
-            )
-        if schedules & {"H", "H1", "X"}:
-            sched_str = "/".join(sorted(schedules & {"H", "H1", "X"}))
-            warnings.append(
-                f"Schedule {sched_str} Prescription Medicine: Requires a valid registered medical practitioner's prescription."
-            )
-        if deprecated:
-            warnings.append("NLEM Caution: Flagged for deprecated/restricted formulation review under NLEM 2022.")
-        return warnings
+        return evaluate_medicine_guardrails(query, meds, clinical_items).warnings
 
     async def find_nearby_stores(
         self,
@@ -732,6 +718,7 @@ class GeoPharmaService:
         safety_warnings = self.build_safety_warnings(
             [item["match"] for item in matched_items],
             clinical_items,
+            query=query,
         )
 
         stores = await self.find_nearby_stores(
