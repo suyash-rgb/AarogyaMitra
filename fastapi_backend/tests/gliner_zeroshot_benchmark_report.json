@@ -10,11 +10,11 @@
     "medical condition"
   ],
   "total": 53,
-  "passed": 51,
-  "p50_ms": 129.1,
-  "p95_ms": 166.5,
-  "rss_before_mb": 2108.1,
-  "rss_after_mb": 4170.2,
+  "passed": 45,
+  "p50_ms": 127.3,
+  "p95_ms": 157.9,
+  "rss_before_mb": 291.6,
+  "rss_after_mb": 2461.1,
   "category_stats": {
     "alphanumeric_brand": {
       "total": 10,
@@ -26,15 +26,15 @@
     },
     "multi_drug_unsegmented": {
       "total": 2,
-      "pass": 2
+      "pass": 0
     },
     "dual_intent": {
       "total": 1,
-      "pass": 1
+      "pass": 0
     },
     "typo_brand": {
       "total": 3,
-      "pass": 3
+      "pass": 2
     },
     "bare_salt": {
       "total": 2,
@@ -66,7 +66,7 @@
     },
     "brand_standard": {
       "total": 3,
-      "pass": 3
+      "pass": 2
     },
     "multi_drug": {
       "total": 2,
@@ -90,7 +90,7 @@
     },
     "us_spelling": {
       "total": 1,
-      "pass": 1
+      "pass": 0
     },
     "non_tablet_form": {
       "total": 1,
@@ -113,7 +113,8 @@
         "Pan D"
       ],
       "missed": [],
-      "spurious_on_negative": [],
+      "spurious_drug_spans": [],
+      "dosage_label_noise": [],
       "all_entities": [
         {
           "text": "Pan D",
@@ -122,7 +123,7 @@
         }
       ],
       "passed": true,
-      "latency_ms": 396.1
+      "latency_ms": 152.1
     },
     {
       "id": "allegra_trap",
@@ -135,7 +136,8 @@
         "Allegra 120"
       ],
       "missed": [],
-      "spurious_on_negative": [],
+      "spurious_drug_spans": [],
+      "dosage_label_noise": [],
       "all_entities": [
         {
           "text": "Allegra 120",
@@ -144,7 +146,7 @@
         }
       ],
       "passed": true,
-      "latency_ms": 143.0
+      "latency_ms": 147.4
     },
     {
       "id": "unseg_2",
@@ -155,11 +157,13 @@
         "Rosuvas 10"
       ],
       "matched": [
-        "Ecosprin 75",
+        "Ecosprin 75"
+      ],
+      "missed": [
         "Rosuvas 10"
       ],
-      "missed": [],
-      "spurious_on_negative": [],
+      "spurious_drug_spans": [],
+      "dosage_label_noise": [],
       "all_entities": [
         {
           "text": "Ecosprin",
@@ -182,8 +186,8 @@
           "score": 0.744
         }
       ],
-      "passed": true,
-      "latency_ms": 151.9
+      "passed": false,
+      "latency_ms": 157.9
     },
     {
       "id": "combiflam_dual",
@@ -196,7 +200,14 @@
         "Combiflam"
       ],
       "missed": [],
-      "spurious_on_negative": [],
+      "spurious_drug_spans": [
+        {
+          "text": "Jan Aushadhi",
+          "label": "medicine brand",
+          "score": 0.988
+        }
+      ],
+      "dosage_label_noise": [],
       "all_entities": [
         {
           "text": "Combiflam",
@@ -209,8 +220,8 @@
           "score": 0.988
         }
       ],
-      "passed": true,
-      "latency_ms": 152.6
+      "passed": false,
+      "latency_ms": 176.2
     },
     {
       "id": "ecosprn_typo",
@@ -223,7 +234,8 @@
         "Ecosprn 75"
       ],
       "missed": [],
-      "spurious_on_negative": [],
+      "spurious_drug_spans": [],
+      "dosage_label_noise": [],
       "all_entities": [
         {
           "text": "Ecosprn 75",
@@ -232,7 +244,7 @@
         }
       ],
       "passed": true,
-      "latency_ms": 120.0
+      "latency_ms": 144.8
     },
     {
       "id": "atorvastatin_bare",
@@ -245,7 +257,8 @@
         "Atorvastatin"
       ],
       "missed": [],
-      "spurious_on_negative": [],
+      "spurious_drug_spans": [],
+      "dosage_label_noise": [],
       "all_entities": [
         {
           "text": "Atorvastatin",
@@ -254,7 +267,7 @@
         }
       ],
       "passed": true,
-      "latency_ms": 106.7
+      "latency_ms": 127.3
     },
     {
       "id": "zintaxim_oov",
@@ -267,7 +280,14 @@
         "Zintaxim 500"
       ],
       "missed": [],
-      "spurious_on_negative": [],
+      "spurious_drug_spans": [],
+      "dosage_label_noise": [
+        {
+          "text": "500",
+          "label": "active ingredient",
+          "score": 0.746
+        }
+      ],
       "all_entities": [
         {
           "text": "Zintaxim",
@@ -286,7 +306,7 @@
         }
       ],
       "passed": true,
-      "latency_ms": 119.5
+      "latency_ms": 134.7
     },
     {
       "id": "acidity_cond",
@@ -295,15 +315,14 @@
       "expected_drugs": [],
       "matched": [],
       "missed": [],
-      "spurious_on_negative": [
+      "spurious_drug_spans": [
         {
-          "start": 6,
-          "end": 22,
           "text": "generic medicine",
           "label": "medicine brand",
-          "score": 0.9664771556854248
+          "score": 0.966
         }
       ],
+      "dosage_label_noise": [],
       "all_entities": [
         {
           "text": "generic medicine",
@@ -322,7 +341,7 @@
         }
       ],
       "passed": false,
-      "latency_ms": 127.6
+      "latency_ms": 144.4
     },
     {
       "id": "aaluric_abacavir",
@@ -337,7 +356,8 @@
         "Abacavir"
       ],
       "missed": [],
-      "spurious_on_negative": [],
+      "spurious_drug_spans": [],
+      "dosage_label_noise": [],
       "all_entities": [
         {
           "text": "Aaluric",
@@ -356,7 +376,7 @@
         }
       ],
       "passed": true,
-      "latency_ms": 132.6
+      "latency_ms": 162.2
     },
     {
       "id": "aaluric_food",
@@ -369,7 +389,8 @@
         "Aaluric 300mg"
       ],
       "missed": [],
-      "spurious_on_negative": [],
+      "spurious_drug_spans": [],
+      "dosage_label_noise": [],
       "all_entities": [
         {
           "text": "Aaluric",
@@ -388,7 +409,7 @@
         }
       ],
       "passed": true,
-      "latency_ms": 132.0
+      "latency_ms": 142.4
     },
     {
       "id": "aaluric_100",
@@ -401,7 +422,8 @@
         "Aaluric 100mg"
       ],
       "missed": [],
-      "spurious_on_negative": [],
+      "spurious_drug_spans": [],
+      "dosage_label_noise": [],
       "all_entities": [
         {
           "text": "Aaluric",
@@ -415,7 +437,7 @@
         }
       ],
       "passed": true,
-      "latency_ms": 123.5
+      "latency_ms": 131.2
     },
     {
       "id": "acet_uses",
@@ -428,7 +450,8 @@
         "A-Cet 10mg"
       ],
       "missed": [],
-      "spurious_on_negative": [],
+      "spurious_drug_spans": [],
+      "dosage_label_noise": [],
       "all_entities": [
         {
           "text": "A-Cet",
@@ -447,7 +470,7 @@
         }
       ],
       "passed": true,
-      "latency_ms": 128.8
+      "latency_ms": 139.3
     },
     {
       "id": "amycin_se",
@@ -460,7 +483,8 @@
         "A-Mycin"
       ],
       "missed": [],
-      "spurious_on_negative": [],
+      "spurious_drug_spans": [],
+      "dosage_label_noise": [],
       "all_entities": [
         {
           "text": "side effects",
@@ -479,7 +503,7 @@
         }
       ],
       "passed": true,
-      "latency_ms": 126.2
+      "latency_ms": 137.3
     },
     {
       "id": "aaram_food",
@@ -492,7 +516,8 @@
         "Aaram 0.5mg"
       ],
       "missed": [],
-      "spurious_on_negative": [],
+      "spurious_drug_spans": [],
+      "dosage_label_noise": [],
       "all_entities": [
         {
           "text": "Aaram",
@@ -516,7 +541,7 @@
         }
       ],
       "passed": true,
-      "latency_ms": 135.7
+      "latency_ms": 144.5
     },
     {
       "id": "aa5_interact",
@@ -533,7 +558,8 @@
         "Zafirlukast"
       ],
       "missed": [],
-      "spurious_on_negative": [],
+      "spurious_drug_spans": [],
+      "dosage_label_noise": [],
       "all_entities": [
         {
           "text": "AA 5 Tablet",
@@ -552,7 +578,7 @@
         }
       ],
       "passed": true,
-      "latency_ms": 132.2
+      "latency_ms": 142.6
     },
     {
       "id": "aaluric_mech",
@@ -565,7 +591,8 @@
         "Aaluric 300mg"
       ],
       "missed": [],
-      "spurious_on_negative": [],
+      "spurious_drug_spans": [],
+      "dosage_label_noise": [],
       "all_entities": [
         {
           "text": "Aaluric",
@@ -589,7 +616,7 @@
         }
       ],
       "passed": true,
-      "latency_ms": 126.8
+      "latency_ms": 137.9
     },
     {
       "id": "calpol_pcm",
@@ -602,7 +629,8 @@
         "Calpol 500mg"
       ],
       "missed": [],
-      "spurious_on_negative": [],
+      "spurious_drug_spans": [],
+      "dosage_label_noise": [],
       "all_entities": [
         {
           "text": "Calpol",
@@ -626,7 +654,7 @@
         }
       ],
       "passed": true,
-      "latency_ms": 138.6
+      "latency_ms": 143.8
     },
     {
       "id": "acet_safe",
@@ -639,7 +667,8 @@
         "A-Cet 10mg"
       ],
       "missed": [],
-      "spurious_on_negative": [],
+      "spurious_drug_spans": [],
+      "dosage_label_noise": [],
       "all_entities": [
         {
           "text": "A-Cet",
@@ -663,7 +692,7 @@
         }
       ],
       "passed": true,
-      "latency_ms": 149.5
+      "latency_ms": 147.6
     },
     {
       "id": "amycin_rx",
@@ -676,7 +705,8 @@
         "A-Mycin"
       ],
       "missed": [],
-      "spurious_on_negative": [],
+      "spurious_drug_spans": [],
+      "dosage_label_noise": [],
       "all_entities": [
         {
           "text": "A-Mycin",
@@ -690,7 +720,7 @@
         }
       ],
       "passed": true,
-      "latency_ms": 138.6
+      "latency_ms": 139.0
     },
     {
       "id": "acet_otc",
@@ -703,7 +733,8 @@
         "A-Cet 10mg"
       ],
       "missed": [],
-      "spurious_on_negative": [],
+      "spurious_drug_spans": [],
+      "dosage_label_noise": [],
       "all_entities": [
         {
           "text": "A-Cet",
@@ -722,7 +753,7 @@
         }
       ],
       "passed": true,
-      "latency_ms": 151.8
+      "latency_ms": 141.4
     },
     {
       "id": "acard_nlem",
@@ -735,7 +766,8 @@
         "A-Card 50mg"
       ],
       "missed": [],
-      "spurious_on_negative": [],
+      "spurious_drug_spans": [],
+      "dosage_label_noise": [],
       "all_entities": [
         {
           "text": "A-Card",
@@ -754,7 +786,7 @@
         }
       ],
       "passed": true,
-      "latency_ms": 139.9
+      "latency_ms": 133.1
     },
     {
       "id": "acet_tell",
@@ -767,7 +799,8 @@
         "A-Cet 10mg"
       ],
       "missed": [],
-      "spurious_on_negative": [],
+      "spurious_drug_spans": [],
+      "dosage_label_noise": [],
       "all_entities": [
         {
           "text": "A-Cet",
@@ -786,7 +819,7 @@
         }
       ],
       "passed": true,
-      "latency_ms": 129.1
+      "latency_ms": 125.6
     },
     {
       "id": "dox_missed",
@@ -799,7 +832,14 @@
         "Dox 10mg"
       ],
       "missed": [],
-      "spurious_on_negative": [],
+      "spurious_drug_spans": [],
+      "dosage_label_noise": [
+        {
+          "text": "10mg",
+          "label": "active ingredient",
+          "score": 0.904
+        }
+      ],
       "all_entities": [
         {
           "text": "Dox",
@@ -818,7 +858,7 @@
         }
       ],
       "passed": true,
-      "latency_ms": 152.3
+      "latency_ms": 148.1
     },
     {
       "id": "dox_stop",
@@ -831,7 +871,8 @@
         "Dox 10mg"
       ],
       "missed": [],
-      "spurious_on_negative": [],
+      "spurious_drug_spans": [],
+      "dosage_label_noise": [],
       "all_entities": [
         {
           "text": "Dox",
@@ -850,7 +891,7 @@
         }
       ],
       "passed": true,
-      "latency_ms": 132.5
+      "latency_ms": 127.5
     },
     {
       "id": "dox_drive",
@@ -863,7 +904,8 @@
         "Dox 10mg"
       ],
       "missed": [],
-      "spurious_on_negative": [],
+      "spurious_drug_spans": [],
+      "dosage_label_noise": [],
       "all_entities": [
         {
           "text": "Dox",
@@ -882,7 +924,7 @@
         }
       ],
       "passed": true,
-      "latency_ms": 128.3
+      "latency_ms": 115.6
     },
     {
       "id": "ancid_prec",
@@ -895,7 +937,8 @@
         "Ancid 300mg"
       ],
       "missed": [],
-      "spurious_on_negative": [],
+      "spurious_drug_spans": [],
+      "dosage_label_noise": [],
       "all_entities": [
         {
           "text": "Ancid",
@@ -924,7 +967,7 @@
         }
       ],
       "passed": true,
-      "latency_ms": 142.1
+      "latency_ms": 145.8
     },
     {
       "id": "fulpan_time",
@@ -937,7 +980,8 @@
         "Fulpan 40mg"
       ],
       "missed": [],
-      "spurious_on_negative": [],
+      "spurious_drug_spans": [],
+      "dosage_label_noise": [],
       "all_entities": [
         {
           "text": "Fulpan",
@@ -956,7 +1000,7 @@
         }
       ],
       "passed": true,
-      "latency_ms": 135.0
+      "latency_ms": 147.5
     },
     {
       "id": "dox_bedtime",
@@ -969,7 +1013,8 @@
         "Dox 10mg"
       ],
       "missed": [],
-      "spurious_on_negative": [],
+      "spurious_drug_spans": [],
+      "dosage_label_noise": [],
       "all_entities": [
         {
           "text": "Dox",
@@ -988,7 +1033,7 @@
         }
       ],
       "passed": true,
-      "latency_ms": 134.7
+      "latency_ms": 149.5
     },
     {
       "id": "abec_preg",
@@ -1001,7 +1046,8 @@
         "A-Bec"
       ],
       "missed": [],
-      "spurious_on_negative": [],
+      "spurious_drug_spans": [],
+      "dosage_label_noise": [],
       "all_entities": [
         {
           "text": "A-Bec",
@@ -1020,7 +1066,7 @@
         }
       ],
       "passed": true,
-      "latency_ms": 123.7
+      "latency_ms": 146.3
     },
     {
       "id": "abalam_bf",
@@ -1033,7 +1079,8 @@
         "Abalam"
       ],
       "missed": [],
-      "spurious_on_negative": [],
+      "spurious_drug_spans": [],
+      "dosage_label_noise": [],
       "all_entities": [
         {
           "text": "Abalam",
@@ -1052,7 +1099,7 @@
         }
       ],
       "passed": true,
-      "latency_ms": 166.5
+      "latency_ms": 105.6
     },
     {
       "id": "dolo_bare",
@@ -1065,7 +1112,8 @@
         "Dolo 650"
       ],
       "missed": [],
-      "spurious_on_negative": [],
+      "spurious_drug_spans": [],
+      "dosage_label_noise": [],
       "all_entities": [
         {
           "text": "Dolo 650",
@@ -1074,7 +1122,7 @@
         }
       ],
       "passed": true,
-      "latency_ms": 107.9
+      "latency_ms": 92.5
     },
     {
       "id": "pcm_bare",
@@ -1087,7 +1135,8 @@
         "Paracetamol"
       ],
       "missed": [],
-      "spurious_on_negative": [],
+      "spurious_drug_spans": [],
+      "dosage_label_noise": [],
       "all_entities": [
         {
           "text": "Paracetamol",
@@ -1096,7 +1145,7 @@
         }
       ],
       "passed": true,
-      "latency_ms": 103.4
+      "latency_ms": 91.7
     },
     {
       "id": "augmentn_typo",
@@ -1109,7 +1158,8 @@
         "Augmentn 625"
       ],
       "missed": [],
-      "spurious_on_negative": [],
+      "spurious_drug_spans": [],
+      "dosage_label_noise": [],
       "all_entities": [
         {
           "text": "Augmentn 625",
@@ -1118,7 +1168,7 @@
         }
       ],
       "passed": true,
-      "latency_ms": 128.0
+      "latency_ms": 99.4
     },
     {
       "id": "augmentin_sub",
@@ -1131,7 +1181,14 @@
         "Augmentin 625"
       ],
       "missed": [],
-      "spurious_on_negative": [],
+      "spurious_drug_spans": [
+        {
+          "text": "Jan Aushadhi",
+          "label": "medicine brand",
+          "score": 0.994
+        }
+      ],
+      "dosage_label_noise": [],
       "all_entities": [
         {
           "text": "Jan Aushadhi",
@@ -1144,8 +1201,8 @@
           "score": 0.995
         }
       ],
-      "passed": true,
-      "latency_ms": 139.9
+      "passed": false,
+      "latency_ms": 110.8
     },
     {
       "id": "dolo_dose",
@@ -1158,7 +1215,14 @@
         "Dolo 650"
       ],
       "missed": [],
-      "spurious_on_negative": [],
+      "spurious_drug_spans": [],
+      "dosage_label_noise": [
+        {
+          "text": "650",
+          "label": "active ingredient",
+          "score": 0.385
+        }
+      ],
       "all_entities": [
         {
           "text": "Dolo",
@@ -1172,7 +1236,7 @@
         }
       ],
       "passed": true,
-      "latency_ms": 150.6
+      "latency_ms": 105.0
     },
     {
       "id": "glycomet_se",
@@ -1185,7 +1249,8 @@
         "Glycomet 500"
       ],
       "missed": [],
-      "spurious_on_negative": [],
+      "spurious_drug_spans": [],
+      "dosage_label_noise": [],
       "all_entities": [
         {
           "text": "side effects",
@@ -1199,7 +1264,7 @@
         }
       ],
       "passed": true,
-      "latency_ms": 127.2
+      "latency_ms": 102.8
     },
     {
       "id": "augmentn_sav",
@@ -1212,7 +1277,14 @@
         "Augmentn 625"
       ],
       "missed": [],
-      "spurious_on_negative": [],
+      "spurious_drug_spans": [
+        {
+          "text": "Jan Aushadhi",
+          "label": "medicine brand",
+          "score": 0.99
+        }
+      ],
+      "dosage_label_noise": [],
       "all_entities": [
         {
           "text": "Jan Aushadhi",
@@ -1225,8 +1297,8 @@
           "score": 0.86
         }
       ],
-      "passed": true,
-      "latency_ms": 129.2
+      "passed": false,
+      "latency_ms": 104.4
     },
     {
       "id": "telma_glyco",
@@ -1241,7 +1313,8 @@
         "Glycomet 500"
       ],
       "missed": [],
-      "spurious_on_negative": [],
+      "spurious_drug_spans": [],
+      "dosage_label_noise": [],
       "all_entities": [
         {
           "text": "Telma 40",
@@ -1255,7 +1328,7 @@
         }
       ],
       "passed": true,
-      "latency_ms": 145.7
+      "latency_ms": 108.8
     },
     {
       "id": "near_me",
@@ -1264,15 +1337,14 @@
       "expected_drugs": [],
       "matched": [],
       "missed": [],
-      "spurious_on_negative": [
+      "spurious_drug_spans": [
         {
-          "start": 17,
-          "end": 34,
           "text": "generic medicines",
           "label": "medicine brand",
-          "score": 0.9878679513931274
+          "score": 0.988
         }
       ],
+      "dosage_label_noise": [],
       "all_entities": [
         {
           "text": "generic medicines",
@@ -1281,7 +1353,7 @@
         }
       ],
       "passed": false,
-      "latency_ms": 148.6
+      "latency_ms": 102.0
     },
     {
       "id": "telma_40",
@@ -1294,7 +1366,8 @@
         "Telma 40"
       ],
       "missed": [],
-      "spurious_on_negative": [],
+      "spurious_drug_spans": [],
+      "dosage_label_noise": [],
       "all_entities": [
         {
           "text": "Telma 40",
@@ -1303,7 +1376,7 @@
         }
       ],
       "passed": true,
-      "latency_ms": 204.3
+      "latency_ms": 94.9
     },
     {
       "id": "merged_lower",
@@ -1318,7 +1391,8 @@
         "dolo650"
       ],
       "missed": [],
-      "spurious_on_negative": [],
+      "spurious_drug_spans": [],
+      "dosage_label_noise": [],
       "all_entities": [
         {
           "text": "side effects",
@@ -1337,7 +1411,7 @@
         }
       ],
       "passed": true,
-      "latency_ms": 136.2
+      "latency_ms": 100.9
     },
     {
       "id": "all_caps",
@@ -1350,7 +1424,8 @@
         "AUGMENTIN 625"
       ],
       "missed": [],
-      "spurious_on_negative": [],
+      "spurious_drug_spans": [],
+      "dosage_label_noise": [],
       "all_entities": [
         {
           "text": "AUGMENTIN 625",
@@ -1359,7 +1434,7 @@
         }
       ],
       "passed": true,
-      "latency_ms": 102.9
+      "latency_ms": 109.5
     },
     {
       "id": "combiflam_bare",
@@ -1372,7 +1447,8 @@
         "Combiflam"
       ],
       "missed": [],
-      "spurious_on_negative": [],
+      "spurious_drug_spans": [],
+      "dosage_label_noise": [],
       "all_entities": [
         {
           "text": "Combiflam",
@@ -1381,7 +1457,7 @@
         }
       ],
       "passed": true,
-      "latency_ms": 92.4
+      "latency_ms": 106.2
     },
     {
       "id": "zero_trap",
@@ -1390,7 +1466,8 @@
       "expected_drugs": [],
       "matched": [],
       "missed": [],
-      "spurious_on_negative": [],
+      "spurious_drug_spans": [],
+      "dosage_label_noise": [],
       "all_entities": [
         {
           "text": "mild pain",
@@ -1399,7 +1476,7 @@
         }
       ],
       "passed": true,
-      "latency_ms": 109.4
+      "latency_ms": 111.4
     },
     {
       "id": "glycofake_oov",
@@ -1412,7 +1489,8 @@
         "GlycoFake 999"
       ],
       "missed": [],
-      "spurious_on_negative": [],
+      "spurious_drug_spans": [],
+      "dosage_label_noise": [],
       "all_entities": [
         {
           "text": "GlycoFake 999",
@@ -1421,7 +1499,7 @@
         }
       ],
       "passed": true,
-      "latency_ms": 116.5
+      "latency_ms": 97.9
     },
     {
       "id": "acetaminophen_us",
@@ -1434,7 +1512,14 @@
         "Acetaminophen 500"
       ],
       "missed": [],
-      "spurious_on_negative": [],
+      "spurious_drug_spans": [
+        {
+          "text": "Generic",
+          "label": "medicine brand",
+          "score": 0.45
+        }
+      ],
+      "dosage_label_noise": [],
       "all_entities": [
         {
           "text": "Generic",
@@ -1447,8 +1532,8 @@
           "score": 0.909
         }
       ],
-      "passed": true,
-      "latency_ms": 102.8
+      "passed": false,
+      "latency_ms": 96.7
     },
     {
       "id": "unseg_3",
@@ -1459,13 +1544,20 @@
         "Pan D",
         "Azithral"
       ],
-      "matched": [
+      "matched": [],
+      "missed": [
         "Combiflam",
         "Pan D",
         "Azithral"
       ],
-      "missed": [],
-      "spurious_on_negative": [],
+      "spurious_drug_spans": [
+        {
+          "text": "Combiflam Pan D Azithral",
+          "label": "medicine brand",
+          "score": 0.909
+        }
+      ],
+      "dosage_label_noise": [],
       "all_entities": [
         {
           "text": "Combiflam Pan D Azithral",
@@ -1483,8 +1575,8 @@
           "score": 0.946
         }
       ],
-      "passed": true,
-      "latency_ms": 104.7
+      "passed": false,
+      "latency_ms": 103.4
     },
     {
       "id": "calpol_susp",
@@ -1497,7 +1589,8 @@
         "Calpol 120mg"
       ],
       "missed": [],
-      "spurious_on_negative": [],
+      "spurious_drug_spans": [],
+      "dosage_label_noise": [],
       "all_entities": [
         {
           "text": "Calpol",
@@ -1516,7 +1609,7 @@
         }
       ],
       "passed": true,
-      "latency_ms": 105.2
+      "latency_ms": 93.7
     },
     {
       "id": "trans_artifact",
@@ -1529,7 +1622,14 @@
         "glycomet 500"
       ],
       "missed": [],
-      "spurious_on_negative": [],
+      "spurious_drug_spans": [],
+      "dosage_label_noise": [
+        {
+          "text": "500",
+          "label": "active ingredient",
+          "score": 0.939
+        }
+      ],
       "all_entities": [
         {
           "text": "glycomet",
@@ -1558,7 +1658,7 @@
         }
       ],
       "passed": true,
-      "latency_ms": 113.6
+      "latency_ms": 102.3
     },
     {
       "id": "mixed_brand_salt",
@@ -1573,7 +1673,8 @@
         "Ecosprin 75"
       ],
       "missed": [],
-      "spurious_on_negative": [],
+      "spurious_drug_spans": [],
+      "dosage_label_noise": [],
       "all_entities": [
         {
           "text": "Metformin",
@@ -1587,7 +1688,7 @@
         }
       ],
       "passed": true,
-      "latency_ms": 113.8
+      "latency_ms": 113.2
     },
     {
       "id": "dual_pcm",
@@ -1602,7 +1703,8 @@
         "Combiflam"
       ],
       "missed": [],
-      "spurious_on_negative": [],
+      "spurious_drug_spans": [],
+      "dosage_label_noise": [],
       "all_entities": [
         {
           "text": "Dolo 650",
@@ -1616,7 +1718,7 @@
         }
       ],
       "passed": true,
-      "latency_ms": 105.8
+      "latency_ms": 104.4
     },
     {
       "id": "aaram_rx",
@@ -1629,7 +1731,8 @@
         "Aaram 0.5mg"
       ],
       "missed": [],
-      "spurious_on_negative": [],
+      "spurious_drug_spans": [],
+      "dosage_label_noise": [],
       "all_entities": [
         {
           "text": "Aaram",
@@ -1648,7 +1751,7 @@
         }
       ],
       "passed": true,
-      "latency_ms": 110.6
+      "latency_ms": 116.9
     },
     {
       "id": "overdose_15",
@@ -1661,7 +1764,14 @@
         "Dolo 650"
       ],
       "missed": [],
-      "spurious_on_negative": [],
+      "spurious_drug_spans": [],
+      "dosage_label_noise": [
+        {
+          "text": "650",
+          "label": "active ingredient",
+          "score": 0.982
+        }
+      ],
       "all_entities": [
         {
           "text": "15",
@@ -1685,7 +1795,7 @@
         }
       ],
       "passed": true,
-      "latency_ms": 96.5
+      "latency_ms": 109.0
     }
   ]
 }

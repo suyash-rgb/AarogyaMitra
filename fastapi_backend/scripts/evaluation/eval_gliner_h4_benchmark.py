@@ -108,17 +108,22 @@ def export_onnx(model_id: str, save_dir: Path, quantize: bool = False) -> Path:
     return Path(paths["onnx_path"])
 
 
-def _match_expected(expected: str, preds: List[Dict[str, Any]]) -> bool:
-    """True if any predicted drug span overlaps/matches expected drug name (allowing dosage split)."""
+def _match_expected_strict(
+    expected: str, preds: List[Dict[str, Any]], used_indices: set[int]
+) -> int | None:
+    """Strict 1-to-1 match: only DRUG_LABELS, no merged multi-drug spans, no reuse."""
     exp_n = _norm(expected)
-    # Also check base brand name without trailing numeric strength (e.g. 'Dolo' in 'Dolo 650')
     base_n = _norm(re.sub(r"\s*\d+(?:\.\d+)?\s*(?:mg|mcg|g|ml)?\s*$", "", expected, flags=re.I))
-    pred_norms = [_norm(p["text"]) for p in preds if p["label"] in DRUG_LABELS]
-    merged_pred = _norm(" ".join(p["text"] for p in preds))
-    for pn in pred_norms:
-        if exp_n in pn or pn in exp_n or (len(base_n) >= 3 and (base_n == pn or base_n in pn)):
-            return True
-    return exp_n in merged_pred
+    for idx, p in enumerate(preds):
+        if idx in used_indices or p["label"] not in DRUG_LABELS:
+            continue
+        pn = _norm(p["text"])
+        if pn == exp_n or (len(base_n) >= 3 and pn == base_n):
+            return idx
+        # Allow minor suffix like "AA 5 Tablet" for "AA 5", but reject merged multi-drug spans
+        if exp_n in pn and len(pn) <= len(exp_n) + 10:
+            return idx
+    return None
 
 
 def evaluate_onnx(onnx_dir: Path, onnx_file: str = "model.onnx", threshold: float = 0.35) -> None:
@@ -145,21 +150,35 @@ def evaluate_onnx(onnx_dir: Path, onnx_file: str = "model.onnx", threshold: floa
         dt_ms = (time.perf_counter() - t_q) * 1000.0
         latencies.append(dt_ms)
 
-        drug_ents = [e for e in ents if e["label"] in DRUG_LABELS]
         expected = case["expected_drugs"]
-        matched = [exp for exp in expected if _match_expected(exp, ents)]
-        missed = [exp for exp in expected if exp not in matched]
+        used_indices: set[int] = set()
+        matched: List[str] = []
+        missed: List[str] = []
+        for exp in expected:
+            m_idx = _match_expected_strict(exp, ents, used_indices)
+            if m_idx is not None:
+                used_indices.add(m_idx)
+                matched.append(exp)
+            else:
+                missed.append(exp)
 
-        # Check spurious drug hits on zero-entity traps
-        spurious = []
+        # Any unmatched DRUG_LABELS span is either numeric strength mislabeled as active ingredient or a true FP
+        spurious_drug_spans: List[Dict[str, Any]] = []
+        dosage_label_noise: List[Dict[str, Any]] = []
+        for idx, e in enumerate(ents):
+            if idx in used_indices or e["label"] not in DRUG_LABELS:
+                continue
+            if re.fullmatch(r"\d+(?:\.\d+)?\s*(?:mg|mcg|g|ml)?", e["text"].strip(), re.I):
+                dosage_label_noise.append({"text": e["text"], "label": e["label"], "score": round(float(e["score"]), 3)})
+            else:
+                spurious_drug_spans.append({"text": e["text"], "label": e["label"], "score": round(float(e["score"]), 3)})
+
         if not expected:
             zero_trap_total += 1
-            spurious = [e for e in drug_ents]
-            if spurious:
+            if spurious_drug_spans:
                 zero_trap_fp += 1
-            passed = len(spurious) == 0
-        else:
-            passed = len(missed) == 0
+
+        passed = (len(missed) == 0) and (len(spurious_drug_spans) == 0)
 
         if passed:
             exact_pass += 1
@@ -176,7 +195,8 @@ def evaluate_onnx(onnx_dir: Path, onnx_file: str = "model.onnx", threshold: floa
             "expected_drugs": expected,
             "matched": matched,
             "missed": missed,
-            "spurious_on_negative": spurious,
+            "spurious_drug_spans": spurious_drug_spans,
+            "dosage_label_noise": dosage_label_noise,
             "all_entities": [
                 {"text": e["text"], "label": e["label"], "score": round(float(e["score"]), 3)}
                 for e in ents
@@ -189,19 +209,19 @@ def evaluate_onnx(onnx_dir: Path, onnx_file: str = "model.onnx", threshold: floa
     p50 = lats_sorted[len(lats_sorted) // 2]
     p95 = lats_sorted[min(len(lats_sorted) - 1, int(len(lats_sorted) * 0.95))]
 
-    print(f"\n=== ZERO-SHOT GLiNER ONNX SUMMARY (threshold={threshold}) ===")
-    print(f"Total queries: {len(results)} | Passed: {exact_pass}/{len(results)} ({100*exact_pass/len(results):.1f}%)")
+    print(f"\n=== STRICT ZERO-SHOT GLiNER ONNX SUMMARY (threshold={threshold}) ===")
+    print(f"Total queries: {len(results)} | Strict Passed: {exact_pass}/{len(results)} ({100*exact_pass/len(results):.1f}%)")
     print(f"Negative/Trap false positives: {zero_trap_fp}/{zero_trap_total}")
     print(f"Latency: p50={p50:.1f}ms | p95={p95:.1f}ms | max={max(latencies):.1f}ms")
     print("\n--- By Category ---")
     for cat, st in sorted(cat_stats.items()):
         print(f"  {cat:25s}: {st['pass']}/{st['total']}")
 
-    print("\n--- Failed / Missed Cases ---")
+    print("\n--- Failed / Missed / Spurious Cases ---")
     for r in results:
         if not r["passed"]:
             print(f"  [FAIL] {r['id']} ({r['cat']}): {r['query']!r}")
-            print(f"         expected={r['expected_drugs']} | missed={r['missed']} | got={r['all_entities']}")
+            print(f"         missed={r['missed']} | spurious={r['spurious_drug_spans']} | got={r['all_entities']}")
 
     report = {
         "model": DEFAULT_MODEL_ID,
