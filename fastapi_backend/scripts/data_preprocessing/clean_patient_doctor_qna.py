@@ -40,6 +40,11 @@ COMMERCE_NOISE_RE = re.compile(
 )
 INDIC_SCRIPT_RE = re.compile(r"[\u0900-\u0D7F]")
 URL_OR_CONTACT_RE = re.compile(r"(https?://|www\.|\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b)", re.I)
+COSMETIC_NOISE_RE = re.compile(
+    r"\b(toothpaste|toothbrush|shampoo|soap|face\s*wash|cleanser|moisturizer|"
+    r"sunscreen|diaper|lip\s*balm|wipes|deodorant|perfume|sanitary\s*pad)\b",
+    re.IGNORECASE,
+)
 
 
 def _norm_q(text: str) -> str:
@@ -74,6 +79,11 @@ def clean_qna(in_path: Path, out_path: Path, max_chars: int = 1000) -> None:
                 stats["dropped_url_or_contact"] += 1
                 continue
 
+            med_ctx = row.get("medicine_context") or ""
+            if COSMETIC_NOISE_RE.search(med_ctx) or COSMETIC_NOISE_RE.search(q):
+                stats["dropped_cosmetic_toiletry"] += 1
+                continue
+
             if max_chars > 0 and len(q) > max_chars:
                 stats["dropped_too_long"] += 1
                 continue
@@ -99,6 +109,7 @@ def clean_qna(in_path: Path, out_path: Path, max_chars: int = 1000) -> None:
         "dropped_incomplete_or_short",
         "dropped_non_english_indic",
         "dropped_url_or_contact",
+        "dropped_cosmetic_toiletry",
         "dropped_too_long",
         "dropped_duplicate_question",
         "kept_clean",
